@@ -7245,7 +7245,7 @@ const DSP = (function () {
   /** "DAFTAR OUTLET 132 - TOKO TOP JAYA - DURI" → {kode:'132', nama:'TOKO TOP JAYA', area:'DURI'} */
   function source(title) {
     const m = T(title).match(/(\d+)\s*-\s*(.+?)\s*-\s*([^-]+)$/);
-    return m ? { kode: m[1], nama: m[2].trim(), area: m[3].trim().toUpperCase() } : { kode: '', nama: '', area: 'UMUM' };
+    return m ? { kode: m[1], nama: m[2].trim(), area: m[3].trim().toUpperCase().replace(/\s+(GT|MT|TT|KA)$/, '') } : { kode: '', nama: '', area: 'UMUM' };
   }
   const isLine = function (s) { return /^[-=\s]+$/.test(s) && /[-=]/.test(s); };
 
@@ -7362,7 +7362,7 @@ const DSP = (function () {
 
   const BLN_RE = /(JANUARI|FEBRUARI|MARET|APRIL|MEI|JUNI|JULI|AGUSTUS|SEPTEMBER|OKTOBER|NOVEMBER|DESEMBER)[\s_\-]*(\d{4})/;
   function periodFromName(name) { const m = String(name || '').toUpperCase().match(BLN_RE); return m ? m[2] + '-' + pad(BULAN[m[1]]) : ''; }
-  const areaKey = function (a) { return T(a).toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  const areaKey = function (a) { return T(a).toUpperCase().replace(/\s+(GT|MT|TT|KA)$/, '').replace(/[^A-Z0-9]/g, ''); };
 
   /* ---------------- Target LPH (pivot "By Area": BM, KODE, AREA, BUSINESS UNIT, KD SKU, NM SKU, QTY, VALUE) ---------------- */
   function parseLPH(wb, fileName) {
