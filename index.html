@@ -1773,7 +1773,7 @@ body.theme-glass.pma-red .img-info, body.theme-glass.pma-red .img-hint, body.the
       <div class="offcanvas-body p-0 d-block">
         <div class="menu-caption">MENU MONITORING</div>
         <nav id="menuList" class="nav flex-column"></nav>
-        <div class="app-ver" id="appVer">Tampilan: v2026.12.14g</div>
+        <div class="app-ver" id="appVer">Tampilan: v2026.12.15a</div>
       </div>
     </aside>
 
@@ -6510,17 +6510,60 @@ function hashAllPasswords() {
     return (CONFIG.USER_MENUS && (CONFIG.USER_MENUS.SALES || CONFIG.USER_MENUS.Sales)) || null;
   }
 
-  /* ---- KATALOG / REKAP PROMO: PDF yang di-upload Admin (bukan ekspor sheet) ---- */
+  /* ---- KATALOG / REKAP PROMO: foto (beberapa) atau 1 PDF yang di-upload Admin di menunya ---- */
+  function sheetImgItems_(sheetName) {
+    const it = (((HOST.meta() || {}).pdfs || {}).sheet || {})[sheetName];
+    if (!it) return null;
+    if (!it.items && it.path) it.items = [{ path: it.path, type: 'application/pdf', name: it.file || 'file.pdf', size: it.size }];
+    return it;
+  }
   async function getSheetImage(token, sheetName) {
     try {
-      requireMenu_(token, function (m) { return m.sheet === sheetName; });
-      const it = (((HOST.meta() || {}).pdfs || {}).sheet || {})[sheetName];
-      if (!it) return { success: false, message: 'Belum ada PDF untuk "' + sheetName + '". Admin bisa meng-upload PDF-nya lewat tombol ⚙️ Kelola Data (kanan atas).' };
-      const pdf = await HOST.readFile(it.path);
-      return { success: true, info: { found: true }, sheet: sheetName, range: '', pdf: pdf, lastUpdate: it.at };
+      const s = requireMenu_(token, function (m) { return m.sheet === sheetName; });
+      const canUpload = s.role === CONFIG.ROLES.ADMIN;
+      const it = sheetImgItems_(sheetName);
+      if (!it || !it.items.length) return { success: true, info: { found: true }, sheet: sheetName, empty: true, canUpload: canUpload };
+      const files = await Promise.all(it.items.map(function (x) { return HOST.readFile(x.path).then(function (b64) { return { b64: b64, type: x.type }; }); }));
+      const pdf = files.find(function (f) { return /pdf/i.test(f.type); });
+      return { success: true, info: { found: true }, sheet: sheetName, canUpload: canUpload, lastUpdate: it.at, by: it.by,
+        pdf: pdf ? pdf.b64 : null, images: pdf ? null : files };
     } catch (err) {
       return handleError_('getSheetImage', err, sheetName);
     }
+  }
+  function slugSheet_(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'file'; }
+  async function uploadSheetImg(token, sheetName, files) {
+    try {
+      const s = requireAdmin_(token);
+      if (!CONFIG.MENUS.some(function (m) { return m.sheet === sheetName && m.type === 'sheetimg'; })) throw appError_(ERR.ACCESS_DENIED, 'Menu tidak dikenal.');
+      files = (files || []).filter(function (f) { return f && f.b64; });
+      if (!files.length) throw appError_(ERR.VALIDATION || 'VALIDATION', 'Tidak ada file.');
+      if (files.length > 30) throw appError_(ERR.VALIDATION || 'VALIDATION', 'Maksimal 30 file.');
+      files.forEach(function (f) { if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/i.test(f.type)) throw appError_(ERR.VALIDATION || 'VALIDATION', 'File harus foto (JPG/PNG) atau PDF.'); });
+      const old = sheetImgItems_(sheetName), stamp = Date.now().toString(36), slug = slugSheet_(sheetName), items = [];
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i], ext = /pdf/i.test(f.type) ? 'pdf' : /png/i.test(f.type) ? 'png' : /webp/i.test(f.type) ? 'webp' : 'jpg';
+        const p = 'sheet/' + slug + '-' + stamp + '-' + (i + 1) + '.' + ext;
+        await HOST.writeFile(p, f.b64, f.type);
+        items.push({ path: p, type: f.type, name: f.name, size: Math.floor(f.b64.length * 3 / 4) });
+      }
+      const m = HOST.meta() || {}; m.pdfs = m.pdfs || {}; m.pdfs.sheet = m.pdfs.sheet || {};
+      m.pdfs.sheet[sheetName] = { items: items, at: formatNow_(), by: s.username };
+      await HOST.saveMeta(m);
+      if (old && old.items) for (const x of old.items) { try { await HOST.deleteFile(x.path); } catch (e) { /* abaikan */ } }
+      return { success: true, message: sheetName + ': ' + items.length + ' file berhasil di-upload.' };
+    } catch (err) { return handleError_('uploadSheetImg', err, sheetName); }
+  }
+  async function deleteSheetImg(token, sheetName) {
+    try {
+      requireAdmin_(token);
+      const it = sheetImgItems_(sheetName);
+      if (it && it.items) for (const x of it.items) { try { await HOST.deleteFile(x.path); } catch (e) { /* abaikan */ } }
+      const m = HOST.meta() || {}; m.pdfs = m.pdfs || {}; m.pdfs.sheet = m.pdfs.sheet || {};
+      delete m.pdfs.sheet[sheetName];
+      await HOST.saveMeta(m);
+      return { success: true, message: 'File ' + sheetName + ' dihapus.' };
+    } catch (err) { return handleError_('deleteSheetImg', err, sheetName); }
   }
 
   /* ---- SKEMA INSENTIF: PDF di Supabase Storage (folder cabang/skema) ---- */
@@ -6576,7 +6619,7 @@ function hashAllPasswords() {
   /* =====================================================================
    *  API untuk lapisan cloud & google.script.run pengganti
    * ===================================================================== */
-  const API = {doGet: doGet, include: include, getMenuList: getMenuList, getSheetData: getSheetData, clearCache: clearCache, testConnection: testConnection, lihatStrukturSheet: lihatStrukturSheet, getTrendData: getTrendData, getOutletData: getOutletData, getDwmData: getDwmData, getStockData: getStockData, getArData: getArData, setArStatus: setArStatus, getTokoData: getTokoData, getPssData: getPssData, getGitData: getGitData, setGitStatus: setGitStatus, getMbiData: getMbiData, getSheetImage: getSheetImage, izinkanTampilanGambar: izinkanTampilanGambar, getSkemaList: getSkemaList, getSkemaFile: getSkemaFile, uploadSkema: uploadSkema, deleteSkema: deleteSkema, getPetaData: getPetaData, login: login, logout: logout, validateSession: validateSession, hashAllPasswords: hashAllPasswords};
+  const API = {doGet: doGet, include: include, getMenuList: getMenuList, getSheetData: getSheetData, clearCache: clearCache, testConnection: testConnection, lihatStrukturSheet: lihatStrukturSheet, getTrendData: getTrendData, getOutletData: getOutletData, getDwmData: getDwmData, getStockData: getStockData, getArData: getArData, setArStatus: setArStatus, getTokoData: getTokoData, getPssData: getPssData, getGitData: getGitData, setGitStatus: setGitStatus, getMbiData: getMbiData, getSheetImage: getSheetImage, izinkanTampilanGambar: izinkanTampilanGambar, getSkemaList: getSkemaList, getSkemaFile: getSkemaFile, uploadSkema: uploadSkema, deleteSkema: deleteSkema, getPetaData: getPetaData, login: login, logout: logout, validateSession: validateSession, hashAllPasswords: hashAllPasswords, uploadSheetImg: uploadSheetImg, deleteSheetImg: deleteSheetImg, rehydrate: rehydrate};
   function rehydrate(v) {
     // {$d:"2026-12-14T00:00:00"} → Date (waktu lokal)
     for (let i = 0; i < v.length; i++) {
@@ -6902,7 +6945,7 @@ const WAM = (function () {
     const pdfSheet = (m.pdfs && m.pdfs.sheet) || {};
     let h = '<ul class="nav nav-tabs mb-3" role="tablist">' +
       '<li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#wamTData" type="button"><i class="bi bi-file-earmark-excel me-1"></i>Data Excel</button></li>' +
-      '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wamTPdf" type="button"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button></li>' +
+      '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wamTPdf" type="button"><i class="bi bi-images me-1"></i>Katalog & Promo</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wamTUser" type="button"><i class="bi bi-people me-1"></i>Pengguna</button></li>' +
       (isSuper() ? '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wamTCab" type="button"><i class="bi bi-building me-1"></i>Cabang</button></li>' : '') +
       '</ul><div class="tab-content">';
@@ -6918,14 +6961,13 @@ const WAM = (function () {
       '<button id="wamUpBtn" class="btn btn-success w-100"><i class="bi bi-cloud-arrow-up me-1"></i>Upload Data Excel</button><div id="wamUpMsg" class="small mt-2"></div>' +
       (sheets.length ? '<details class="mt-3"><summary class="small">Daftar sheet tersimpan (' + sheets.length + ')</summary><div class="small mt-1">' + sheets.map(function (s) { return esc(s.name) + ' <span class="text-muted">(' + s.rows + ' baris)</span>'; }).join(' • ') + '</div></details>' : '') +
       '</div>';
-    // PDF
-    h += '<div class="tab-pane fade" id="wamTPdf"><p class="small text-muted">PDF untuk menu yang ditampilkan sebagai gambar (bisa di-zoom & diputar). Skema Insentif di-upload langsung dari menunya.</p>' +
+    // Katalog / Rekap Promo
+    h += '<div class="tab-pane fade" id="wamTPdf"><p class="small">Foto (JPG/PNG, boleh beberapa) atau PDF untuk <b>Katalog Produk</b> dan <b>Rekap Promo</b> sekarang di-upload <b>langsung dari menunya</b> (bar upload di atas gambar, khusus Admin). Skema Insentif juga di-upload dari menunya.</p>' +
       sheetimgMenus().map(function (mn) {
-        const it = pdfSheet[mn.sheet];
-        return '<div class="border rounded p-2 mb-2"><div class="fw-bold">' + esc(mn.label) + '</div><div class="small text-muted mb-1">' + (it ? 'Tersimpan ' + esc(it.at) + ' oleh ' + esc(it.by) + ' • ' + fmtBytes(it.size || 0) : 'Belum ada PDF') + '</div>' +
-          '<div class="input-group input-group-sm"><input type="file" class="form-control" accept="application/pdf" data-pdfsheet="' + esc(mn.sheet) + '"><button class="btn btn-success" data-pdfup="' + esc(mn.sheet) + '">Upload</button>' +
-          (it ? '<button class="btn btn-outline-danger" data-pdfdel="' + esc(mn.sheet) + '" title="Hapus"><i class="bi bi-trash"></i></button>' : '') + '</div></div>';
-      }).join('') + '<div id="wamPdfMsg" class="small"></div></div>';
+        const it = pdfSheet[mn.sheet], n = it ? (it.items ? it.items.length : 1) : 0;
+        return '<div class="border rounded p-2 mb-2 d-flex align-items-center gap-2"><div class="flex-grow-1"><b>' + esc(mn.label) + '</b><div class="small text-muted">' + (n ? n + ' file • ' + esc(it.at) + ' oleh ' + esc(it.by) : 'Belum ada file') + '</div></div>' +
+          '<button class="btn btn-sm btn-primary" data-gomenu="' + esc(mn.sheet) + '">Buka menu</button></div>';
+      }).join('') + '</div>';
     // Pengguna
     h += '<div class="tab-pane fade" id="wamTUser"><div id="wamUsers" class="small text-muted">Memuat pengguna…</div>' +
       '<h6 class="mt-3">Tambah Pengguna</h6><div class="row g-2">' +
@@ -6943,8 +6985,7 @@ const WAM = (function () {
     h += '</div>';
     const body = modal('<i class="bi bi-gear-fill me-1"></i>Kelola Data • ' + esc(cabNama()), h, true);
     body.querySelector('#wamUpBtn').onclick = function () { uploadExcel(body); };
-    body.querySelectorAll('[data-pdfup]').forEach(function (b) { b.onclick = function () { uploadSheetPdf(body, b.getAttribute('data-pdfup')); }; });
-    body.querySelectorAll('[data-pdfdel]').forEach(function (b) { b.onclick = function () { deleteSheetPdf(body, b.getAttribute('data-pdfdel')); }; });
+    body.querySelectorAll('[data-gomenu]').forEach(function (b) { b.onclick = function () { bootstrap.Modal.getInstance(document.getElementById('wamModal')).hide(); if (typeof loadSheet === 'function') loadSheet(b.getAttribute('data-gomenu')); }; });
     body.querySelector('#wamNBtn').onclick = function () { addUser(body); };
     if (isSuper()) body.querySelector('#wamCBtn').onclick = function () { addCabang(body); };
     loadUsers(body);
@@ -15667,7 +15708,7 @@ function exportArCsv() {
 const TK = { data: null, sheet: '', f: {}, search: '', hide: new Set(), limit: 100, sort: null };
 const TK_PAGE = 100;
 /** Versi tampilan (dicek di sidebar & console untuk memastikan file terbaru sudah ter-deploy). */
-const APP_VERSION = 'v2026.12.14g';
+const APP_VERSION = 'v2026.12.15a';
 /** Sheet per toko tetap tampil sebagai tabel seperti sheet walau Code.gs masih versi lama. */
 function isTokoSheet(name) { return String(name || '').toUpperCase().replace(/\s+/g, ' ').trim() === 'MONITORING PER TOKO'; }
 
@@ -17125,7 +17166,7 @@ function exportPresXlsx() {
    ============================================================ */
 const PDFJS_URL = window.PDFJS_URL || 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
 const PDFJS_WORKER = window.PDFJS_WORKER || 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-const SI = { sheet: '', pdf: null, pages: [], z: 1, rot: 0, base: 0, bound: false, autoRot: true };
+const SI = { sheet: '', pdf: null, imgs: null, pages: [], z: 1, rot: 0, base: 0, bound: false, autoRot: true };
 
 function loadPdfJs() {
   return loadLib(PDFJS_URL, 'pdfjsLib').then(function (lib) {
@@ -17149,12 +17190,18 @@ function loadSheetImg(id, sheet) {
     if (!res || !res.success) { $('lastUpdate').textContent = '-'; showState('error', res ? res.message : 'Server tidak mengembalikan data.'); return; }
     if (!$('imgPage')) { showState('error', 'Halaman gambar belum ada. Ganti Dashboard.html dengan versi terbaru.'); return; }
     if (!res.info.found) { $('lastUpdate').textContent = '-'; showState('error', 'Sheet "' + sheet + '" tidak ditemukan.'); return; }
-    $('lastUpdate').textContent = 'Update: ' + res.lastUpdate + (res.fromCache ? ' (cache)' : '') + ' • area cetak ' + (res.range || '-');
+    $('lastUpdate').textContent = res.empty ? 'Belum ada file' : 'Update: ' + res.lastUpdate + (res.fromCache ? ' (cache)' : '') + (res.range ? ' • area cetak ' + res.range : '') + (res.by ? ' • oleh ' + res.by : '');
     if (SI.sheet !== sheet) { SI.z = 1; SI.rot = 0; SI.autoRot = true; }
     SI.sheet = sheet;
-    if ($('skemaBar')) $('skemaBar').classList.add('d-none');
+    siUploadBar(res.canUpload, sheet, res);
     showState('img');
-    siShowPdf(res.pdf, id);
+    if (res.empty) {
+      SI.pdf = null; SI.imgs = null; SI.pages = [];
+      $('imgInfo').textContent = '';
+      $('imgPages').innerHTML = '<div class="img-loading">' + (res.canUpload ? 'Belum ada file. Pilih <b>foto</b> (boleh beberapa) atau <b>1 file PDF</b> di atas, lalu klik Upload.' : 'Belum ada file yang di-upload Admin.') + '</div>';
+      return;
+    }
+    if (res.images && res.images.length) siShowImages(res.images, id); else siShowPdf(res.pdf, id);
   }, function (msg) {
     if (id !== App.reqId) return;
     $('lastUpdate').textContent = '-';
@@ -17162,10 +17209,103 @@ function loadSheetImg(id, sheet) {
   });
 }
 
+/**
+ * Bar upload untuk menu gambar (Katalog / Rekap Promo) — khusus Admin di versi web.
+ * Foto (JPG/PNG, boleh beberapa = beberapa halaman) atau 1 file PDF.
+ */
+function siUploadBar(can, sheet, res) {
+  const bar = $('skemaBar');
+  if (!bar) return;
+  bar.classList.toggle('d-none', !can);
+  if (!can) return;
+  bar.setAttribute('data-sisheet', sheet);
+  bar.innerHTML = '<div class="sk-form"><span class="sk-title"><i class="bi bi-cloud-upload me-1"></i>Upload ' + esc(sheet) + '</span>' +
+    '<input type="file" id="siFile" class="form-control form-control-sm" accept="image/*,application/pdf,.pdf" multiple>' +
+    '<button type="button" id="siUp" class="btn btn-sm btn-primary"><i class="bi bi-cloud-upload me-1"></i>Upload</button>' +
+    (res && !res.empty ? '<button type="button" id="siDel" class="btn btn-sm btn-outline-danger" title="Hapus file"><i class="bi bi-trash3"></i></button>' : '') +
+    '<span class="sk-note">Foto JPG/PNG (boleh banyak, urut sesuai nama file) atau 1 PDF • upload baru menggantikan yang lama</span></div>';
+  if (!SI.upBound) {
+    SI.upBound = true;
+    bar.addEventListener('click', function (e) {
+      const sh = bar.getAttribute('data-sisheet');
+      if (e.target.closest('#siUp')) siUpload(sh);
+      else if (e.target.closest('#siDel')) siDeleteFiles(sh);
+    });
+  }
+}
+
+/** Kecilkan foto (maks. 2400 px, JPEG 85%) supaya upload cepat & hemat penyimpanan. */
+function siPrepImage(file) {
+  return new Promise(function (ok, no) {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = function () {
+      const sc = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(im.naturalWidth * sc); cv.height = Math.round(im.naturalHeight * sc);
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      ok({ name: file.name, type: 'image/jpeg', b64: cv.toDataURL('image/jpeg', 0.85).split(',')[1] });
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); no(new Error('Foto "' + file.name + '" tidak bisa dibaca.')); };
+    im.src = url;
+  });
+}
+function siUpload(sheet) {
+  const files = Array.from(($('siFile') || {}).files || []);
+  if (!files.length) { showToast('Pilih foto atau file PDF dulu.', 'warning'); return; }
+  const pdfs = files.filter(function (f) { return /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name); });
+  const imgs = files.filter(function (f) { return /^image\//i.test(f.type); });
+  if (pdfs.length && (pdfs.length > 1 || imgs.length)) { showToast('Pilih 1 file PDF saja, ATAU beberapa foto (jangan dicampur).', 'warning'); return; }
+  if (!pdfs.length && !imgs.length) { showToast('File harus foto (JPG/PNG) atau PDF.', 'warning'); return; }
+  if (imgs.length > 30) { showToast('Maksimal 30 foto sekali upload.', 'warning'); return; }
+  if (pdfs.length && pdfs[0].size > 45 * 1048576) { showToast('Ukuran PDF maksimal 45 MB.', 'warning'); return; }
+  const btn = $('siUp'); btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menyiapkan…';
+  const prep = pdfs.length ? new Promise(function (ok, no) {
+    const rd = new FileReader();
+    rd.onload = function () { ok([{ name: pdfs[0].name, type: 'application/pdf', b64: String(rd.result).split(',')[1] }]); };
+    rd.onerror = function () { no(new Error('File PDF tidak bisa dibaca.')); };
+    rd.readAsDataURL(pdfs[0]);
+  }) : Promise.all(imgs.sort(function (a, b) { return a.name.localeCompare(b.name, 'id', { numeric: true }); }).map(siPrepImage));
+  prep.then(function (list) {
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Upload ' + list.length + ' file…';
+    callServer('uploadSheetImg', [App.token, sheet, list], function (res) {
+      if (!res || !res.success) { showToast(res ? res.message : 'Upload gagal.', 'danger'); btn.disabled = false; btn.innerHTML = 'Upload'; return; }
+      showToast(res.message, 'success');
+      SI.sheet = ''; loadSheet(sheet);
+    }, function (msg) { showToast('Upload gagal: ' + msg, 'danger'); btn.disabled = false; btn.innerHTML = 'Upload'; });
+  }).catch(function (e) { showToast(e.message, 'danger'); btn.disabled = false; btn.innerHTML = 'Upload'; });
+}
+function siDeleteFiles(sheet) {
+  if (!window.confirm('Hapus semua file ' + sheet + '?')) return;
+  callServer('deleteSheetImg', [App.token, sheet], function (res) {
+    if (!res || !res.success) { showToast(res ? res.message : 'Gagal menghapus.', 'danger'); return; }
+    showToast(res.message, 'success'); SI.sheet = ''; loadSheet(sheet);
+  }, function (msg) { showToast('Gagal menghapus: ' + msg, 'danger'); });
+}
+
+/** Tampilkan foto (base64) di penampil gambar — tiap foto = 1 halaman. */
+function siShowImages(list, id) {
+  $('imgPages').innerHTML = '<div class="img-loading"><span class="spinner-border spinner-border-sm me-2"></span>Menyiapkan gambar…</div>';
+  SI.pdf = null; SI.pages = []; SI.imgs = null;
+  Promise.all(list.map(function (x) {
+    return new Promise(function (ok, no) {
+      const im = new Image();
+      im.onload = function () { ok(im); }; im.onerror = function () { no(new Error('Gambar rusak / tidak bisa dibuka.')); };
+      im.src = 'data:' + (x.type || 'image/jpeg') + ';base64,' + x.b64;
+    });
+  })).then(function (ims) {
+    if (id !== App.reqId) return;
+    SI.imgs = ims;
+    return siRenderAll();
+  }).catch(function (e) {
+    $('imgPages').innerHTML = '<div class="alert alert-warning m-3">Gagal menampilkan gambar: ' + esc(e.message || e) + '</div>';
+  });
+}
+
 /** Tampilkan PDF (base64) di penampil gambar. */
 function siShowPdf(b64, id) {
   $('imgPages').innerHTML = '<div class="img-loading"><span class="spinner-border spinner-border-sm me-2"></span>Menyiapkan gambar…</div>';
-  SI.pdf = null; SI.pages = [];
+  SI.pdf = null; SI.imgs = null; SI.pages = [];
   loadPdfJs().then(function (lib) {
     const bin = atob(b64), buf = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
@@ -17288,6 +17428,7 @@ function skBind() {
 /** Gambar semua halaman PDF ke canvas (resolusi tinggi supaya tajam saat di-zoom). */
 function siRenderAll() {
   const doc = SI.pdf, box = $('imgPages');
+  if (!doc && SI.imgs) return siRenderImages();
   if (!doc) return Promise.resolve();
   // HP posisi tegak + halaman melebar → otomatis diputar 90° (bisa dibatalkan dengan tombol Putar)
   return doc.getPage(1).then(function (p1) {
@@ -17316,6 +17457,25 @@ function siRenderAll() {
     $('imgInfo').textContent = doc.numPages + ' halaman' + (SI.rot ? ' • diputar 90°' : '');
     return Promise.all(jobs);
   });
+}
+
+/** Gambar foto ke canvas (dengan putaran SI.rot) — sama perilakunya dengan halaman PDF. */
+function siRenderImages() {
+  const box = $('imgPages'), ims = SI.imgs;
+  if (SI.autoRot) { SI.autoRot = false; SI.rot = window.innerWidth < 768 && window.innerHeight > window.innerWidth && ims[0] && ims[0].naturalWidth > ims[0].naturalHeight ? 90 : 0; }
+  box.innerHTML = ''; SI.pages = [];
+  ims.forEach(function (im) {
+    const cv = document.createElement('canvas'), r = SI.rot % 180 !== 0, w = im.naturalWidth, h = im.naturalHeight;
+    cv.className = 'img-page';
+    cv.width = r ? h : w; cv.height = r ? w : h;
+    cv.setAttribute('data-ar', cv.height / cv.width);
+    const g = cv.getContext('2d');
+    g.translate(cv.width / 2, cv.height / 2); g.rotate(SI.rot * Math.PI / 180); g.drawImage(im, -w / 2, -h / 2);
+    box.appendChild(cv); SI.pages.push(cv);
+  });
+  siApplyZoom();
+  $('imgInfo').textContent = ims.length + ' gambar' + (SI.rot ? ' • diputar ' + SI.rot + '°' : '');
+  return Promise.resolve();
 }
 
 /** Terapkan zoom: 100% = pas lebar layar. */
