@@ -1674,7 +1674,25 @@ body.theme-glass.pma-red .img-info, body.theme-glass.pma-red .img-hint, body.the
 .sk-form #skFile { max-width: 280px; }
 .sk-note { font-size: 12px; color: #6e5459; }
 </style>
-
+<style>
+.ds-page .ds-kpi{background:linear-gradient(135deg,#eff6ff,#fff);border:1px solid #dbeafe;border-radius:12px;padding:10px 12px;height:100%}
+.ds-kpi-l{font-size:.75rem;color:#64748b;font-weight:600;text-transform:uppercase;letter-spacing:.02em}
+.ds-kpi-v{font-size:1.35rem;font-weight:700;color:#1e3a8a;line-height:1.25}
+.ds-kpi-s{font-size:.72rem;color:#64748b}
+.ds-fmenu{min-width:260px;max-width:340px}.ds-flist{max-height:280px;overflow:auto}
+.ds-tbl{max-height:560px;overflow:auto}.ds-tbl thead th{position:sticky;top:0;background:#f8fafc;z-index:1;white-space:nowrap;font-size:.8rem}
+.ds-tbl td{font-size:.82rem}
+.ds-sec{margin:1.1rem 0 .5rem;padding-bottom:.25rem;border-bottom:2px solid #e2e8f0;color:#1e40af;font-weight:700}
+.ds-row{border:1px solid #e2e8f0;border-radius:8px;padding:6px;margin-bottom:6px;background:#f8fafc}
+.ds-grid{max-height:65vh;overflow:auto;border:1px solid #cbd5e1;border-radius:6px}
+.ds-grid table{font-size:.8rem}.ds-grid thead th{position:sticky;top:0;background:#ecfdf5;z-index:2;white-space:nowrap;vertical-align:bottom}
+.ds-grid tfoot td,.ds-grid tfoot th{position:sticky;bottom:0;background:#f1f5f9;z-index:2}
+.ds-g0{position:sticky;left:0;background:#f8fafc!important;z-index:3!important;white-space:nowrap;min-width:150px}
+.ds-glab{font-size:.68rem;color:#64748b;font-weight:400;white-space:normal;max-width:160px}
+.ds-ti{width:100%;min-width:84px;border:0;padding:4px 6px;text-align:right;background:transparent;font-variant-numeric:tabular-nums}
+.ds-ti:focus{outline:2px solid #16a34a;background:#f0fdf4}
+.ds-chks{max-height:150px;overflow:auto;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:4px 8px}
+</style>
 <style>.wam-cab{width:auto;min-width:110px;max-width:160px}</style>
   </head>
   <body>
@@ -1773,7 +1791,7 @@ body.theme-glass.pma-red .img-info, body.theme-glass.pma-red .img-hint, body.the
       <div class="offcanvas-body p-0 d-block">
         <div class="menu-caption">MENU MONITORING</div>
         <nav id="menuList" class="nav flex-column"></nav>
-        <div class="app-ver" id="appVer">Tampilan: v2026.12.15a</div>
+        <div class="app-ver" id="appVer">Tampilan: web v2026.12.15c</div>
       </div>
     </aside>
 
@@ -2559,6 +2577,7 @@ body.theme-glass.pma-red .img-info, body.theme-glass.pma-red .img-hint, body.the
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script>window.WAM_CONFIG = {"url": "https://rttgkonezrplybtykouv.supabase.co", "key": "sb_publishable_dv02vX4FzLCfy_ZHkPw1qg_egL34M5a", "emailDomain": "monitoring-wam.app"};</script>
     <script>
 /* =====================================================================
@@ -6797,13 +6816,14 @@ const WAM = (function () {
       if (S.cabang) await loadWorkbook(false); else GAS_ENGINE.setWorkbook({ sheets: [] });
       GAS_ENGINE.setSession(engineSession());
       GAS_ENGINE.setHost(HOST);
+      if ((typeof DS !== 'undefined')) { setBoot('Memuat menu Data Studio…'); await DS.init(); }
     })();
     try { await S.loading; } finally { S.loading = null; }
   }
   function menuRes() {
     const s = GAS_ENGINE.getSession();
     setTimeout(decorate, 0);
-    return { success: true, token: 'wam-' + S.user.id, username: s.username, role: s.role, isAdmin: s.role === 'Admin', restricted: GAS_ENGINE.restricted(), menus: GAS_ENGINE.allowedMenus(), message: 'Login berhasil.' };
+    return { success: true, token: 'wam-' + S.user.id, username: s.username, role: s.role, isAdmin: s.role === 'Admin', restricted: GAS_ENGINE.restricted(), menus: GAS_ENGINE.allowedMenus().concat((typeof DS !== 'undefined') ? DS.menus().concat(isAdminP() ? [DS.studioMenu()] : []) : []), message: 'Login berhasil.' };
   }
 
   /* ---------------- fungsi "server" yang ditangani cloud ---------------- */
@@ -6827,6 +6847,7 @@ const WAM = (function () {
       const before = S.meta && S.meta.updated_at;
       await loadWorkbook(false);
       GAS_ENGINE.setSession(engineSession());
+      if ((typeof DS !== 'undefined')) await DS.init();
       return { success: true, message: S.meta.updated_at !== before ? 'Data terbaru dari cloud sudah dimuat.' : 'Data sudah yang terbaru.' };
     }
   };
@@ -6940,11 +6961,13 @@ const WAM = (function () {
 
   /* ---------------- Kelola Data (Admin) ---------------- */
   function sheetimgMenus() { return (GAS_ENGINE.config().MENUS || []).filter(function (m) { return m.type === 'sheetimg'; }); }
-  function openAdmin() {
+  function openAdmin(tab) {
+    if (typeof tab !== 'string') tab = '';
     const m = S.meta || {}, sheets = m.sheets || [];
     const pdfSheet = (m.pdfs && m.pdfs.sheet) || {};
     let h = '<ul class="nav nav-tabs mb-3" role="tablist">' +
       '<li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#wamTData" type="button"><i class="bi bi-file-earmark-excel me-1"></i>Data Excel</button></li>' +
+      ((typeof DS !== 'undefined') ? '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wamTRaw" type="button" id="wamTabRaw"><i class="bi bi-database-up me-1"></i>Data Mentah (BI)</button></li>' : '') +
       '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wamTPdf" type="button"><i class="bi bi-images me-1"></i>Katalog & Promo</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wamTUser" type="button"><i class="bi bi-people me-1"></i>Pengguna</button></li>' +
       (isSuper() ? '<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#wamTCab" type="button"><i class="bi bi-building me-1"></i>Cabang</button></li>' : '') +
@@ -6961,6 +6984,8 @@ const WAM = (function () {
       '<button id="wamUpBtn" class="btn btn-success w-100"><i class="bi bi-cloud-arrow-up me-1"></i>Upload Data Excel</button><div id="wamUpMsg" class="small mt-2"></div>' +
       (sheets.length ? '<details class="mt-3"><summary class="small">Daftar sheet tersimpan (' + sheets.length + ')</summary><div class="small mt-1">' + sheets.map(function (s) { return esc(s.name) + ' <span class="text-muted">(' + s.rows + ' baris)</span>'; }).join(' • ') + '</div></details>' : '') +
       '</div>';
+    // Data mentah → Data Studio
+    if ((typeof DS !== 'undefined')) h += '<div class="tab-pane fade" id="wamTRaw">' + DS.adminTab() + '</div>';
     // Katalog / Rekap Promo
     h += '<div class="tab-pane fade" id="wamTPdf"><p class="small">Foto (JPG/PNG, boleh beberapa) atau PDF untuk <b>Katalog Produk</b> dan <b>Rekap Promo</b> sekarang di-upload <b>langsung dari menunya</b> (bar upload di atas gambar, khusus Admin). Skema Insentif juga di-upload dari menunya.</p>' +
       sheetimgMenus().map(function (mn) {
@@ -6988,6 +7013,8 @@ const WAM = (function () {
     body.querySelectorAll('[data-gomenu]').forEach(function (b) { b.onclick = function () { bootstrap.Modal.getInstance(document.getElementById('wamModal')).hide(); if (typeof loadSheet === 'function') loadSheet(b.getAttribute('data-gomenu')); }; });
     body.querySelector('#wamNBtn').onclick = function () { addUser(body); };
     if (isSuper()) body.querySelector('#wamCBtn').onclick = function () { addCabang(body); };
+    if ((typeof DS !== 'undefined')) DS.bindAdminTab(body);
+    if (tab === 'dsraw') bootstrap.Tab.getOrCreateInstance(body.querySelector('#wamTabRaw')).show();
     loadUsers(body);
   }
 
@@ -7156,7 +7183,1605 @@ const WAM = (function () {
     S.cabangList.push({ id: id, nama: nama });
   }
 
-  return { sb: sb, state: S, saveWorkbook: saveWorkbook, openAdmin: openAdmin, toEmail: toEmail, serializeWb: serializeWb, sheetFromXlsx: sheetFromXlsx };
+  const kit = { esc: esc, toast: toast, isAdminP: isAdminP, isSuper: isSuper, gzip: gzip, gunzip: gunzip, idbGet: idbGet, idbSet: idbSet, saveMeta: saveMeta, loadMeta: loadMeta, BUCKET: BUCKET, cabNama: cabNama };
+  return { kit: kit, sb: sb, state: S, saveWorkbook: saveWorkbook, openAdmin: openAdmin, toEmail: toEmail, serializeWb: serializeWb, sheetFromXlsx: sheetFromXlsx };
+})();
+
+/* =====================================================================
+ *  DATA STUDIO — PEMBACA FILE MENTAH
+ *  Mengenali laporan sistem distributor & file Excel biasa, lalu mengubahnya
+ *  menjadi tabel bersih: { ds, part, label, area, period, rows:[{...}], fields:[...] }
+ * ===================================================================== */
+const DSP = (function () {
+  'use strict';
+  const BULAN = { JANUARI: 1, FEBRUARI: 2, MARET: 3, APRIL: 4, MEI: 5, JUNI: 6, JULI: 7, AGUSTUS: 8, SEPTEMBER: 9, OKTOBER: 10, NOVEMBER: 11, DESEMBER: 12,
+    JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, AGU: 8, SEP: 9, OCT: 10, OKT: 10, NOV: 11, DEC: 12, DES: 12 };
+  const T = function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); };
+  const pad = function (n) { return (n < 10 ? '0' : '') + n; };
+
+  /** Angka dari teks laporan: "26,426,000" • "1.234.567" • "1.234,5" • "564995530". */
+  function num(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    let s = T(v).replace(/\s/g, '').replace(/^Rp\.?/i, '');
+    if (!s || s === '-') return 0;
+    let neg = false;
+    if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+    if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+    else if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^-?\d+,\d+$/.test(s)) s = s.replace(',', '.');
+    else if (/%$/.test(s)) return num(s.slice(0, -1)) / 100;
+    const n = parseFloat(s);
+    return isFinite(n) ? (neg ? -n : n) : 0;
+  }
+  /** Satuan "CRT/120 ,BOX/20 ,PCS" → faktor pcs per satuan besar & tengah. */
+  function units(sat) {
+    const p = T(sat).split(',').map(function (x) { return x.trim(); });
+    const f = function (x) { const m = String(x || '').match(/\/\s*(\d+)/); return m ? +m[1] : 1; };
+    return { big: f(p[0]) || 1, mid: f(p[1]) || 1, name: (p[0] || '').split('/')[0] || 'CRT' };
+  }
+  /** Jumlah "a.b.c" = a CRT + b BOX/tengah + c PCS (format laporan); "2" = 2 CRT. → pcs */
+  function qty(q, sat) {
+    const s = T(q), u = units(sat);
+    if (!s) return 0;
+    const p = s.split('.');
+    if (p.length === 3) return (+p[0] || 0) * u.big + (+p[1] || 0) * u.mid + (+p[2] || 0);
+    return num(s) * u.big;
+  }
+  /** Tanggal → "YYYY-MM-DD" (dd-mm-yyyy, dd/mm/yyyy, dd/mm/yy, Date, serial Excel). */
+  function date(v) {
+    if (v instanceof Date && !isNaN(v)) { const d = new Date(Math.round((v.getTime() - v.getTimezoneOffset() * 6e4) / 864e5) * 864e5); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+    if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+    const s = T(v);
+    let m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/);
+    if (m) { let y = +m[3]; if (y < 100) y += 2000; return y + '-' + pad(+m[2]) + '-' + pad(+m[1]); }
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[1] + '-' + m[2] + '-' + m[3];
+    m = s.match(/^(\d{1,2})[ -]([A-Za-z]{3,})[ -](\d{2,4})/);
+    if (m && BULAN[m[2].toUpperCase().slice(0, 3)]) { let y = +m[3]; if (y < 100) y += 2000; return y + '-' + pad(BULAN[m[2].toUpperCase().slice(0, 3)]) + '-' + pad(+m[1]); }
+    return '';
+  }
+  function aoa(ws, raw) { return XLSX.utils.sheet_to_json(ws, { header: 1, raw: raw !== false, defval: '' }); }
+  function firstText(a, n) { return a.slice(0, n || 12).map(function (r) { return r.map(T).join(' '); }).join('\n'); }
+  /** "DAFTAR OUTLET 132 - TOKO TOP JAYA - DURI" → {kode:'132', nama:'TOKO TOP JAYA', area:'DURI'} */
+  function source(title) {
+    const m = T(title).match(/(\d+)\s*-\s*(.+?)\s*-\s*([^-]+)$/);
+    return m ? { kode: m[1], nama: m[2].trim(), area: m[3].trim().toUpperCase() } : { kode: '', nama: '', area: 'UMUM' };
+  }
+  const isLine = function (s) { return /^[-=\s]+$/.test(s) && /[-=]/.test(s); };
+
+  /* ---------------- LBP: Laporan Detail Buku Penjualan ---------------- */
+  function parseLBP(a) {
+    const src = source(a[1] && a[1][0]);
+    const rows = [];
+    let cur = {};
+    for (let i = 0; i < a.length; i++) {
+      const r = a[i], c0 = T(r[0]), pcode = T(r[8]);
+      if (/TOTAL/.test(c0) || isLine(c0) || !/^\d{4,}$/.test(pcode)) continue;
+      if (c0) cur = { o: c0, n: T(r[1]), t: T(r[2]) };
+      const sat = T(r[10]), u = units(sat), pcs = qty(r[11], sat), tgl = date(r[6]);
+      if (!tgl) continue;
+      const total = num(r[20]), ppn = num(r[19]);
+      rows.push({
+        'AREA': src.area, 'KD OUTLET': cur.o, 'NAMA OUTLET': cur.n, 'TIPE OUTLET': cur.t, 'GRUP': T(r[3]), 'KD SALES': T(r[4]),
+        'TANGGAL': tgl, 'BULAN': tgl.slice(0, 7), 'NO FAKTUR': T(r[7]), 'PCODE': pcode, 'NAMA BARANG': T(r[9]), 'SATUAN': sat,
+        'QTY PCS': pcs, 'QTY CRT': Math.round(pcs / u.big * 1000) / 1000, 'HARGA': num(r[12]), 'BRUTO': num(r[13]),
+        'DISC PC': num(r[14]), 'DISC 1': num(r[15]), 'DISC 2': num(r[16]), 'PROMO UANG': num(r[17]), 'DISCOUNT': num(r[18]),
+        'PPN': ppn, 'TOTAL': total, 'NETTO': total - ppn
+      });
+    }
+    // simpan per bulan (satu file bisa berisi lebih dari 1 bulan)
+    const byP = {};
+    rows.forEach(function (x) { (byP[x.BULAN] = byP[x.BULAN] || []).push(x); });
+    return Object.keys(byP).sort().map(function (p) {
+      return { ds: 'lbp', part: src.area + '|' + p, area: src.area, period: p, label: 'Penjualan (LBP) ' + src.area + ' • ' + p, source: src, rows: byP[p] };
+    });
+  }
+
+  /* ---------------- Daftar Outlet ---------------- */
+  function parseOutlet(a) {
+    const src = source(a[1] && a[1][0]);
+    const rows = [];
+    for (let i = 0; i < a.length; i++) {
+      const r = a[i], kd = T(r[1]);
+      if (!/^\d+$/.test(T(r[0])) || !/^\d+$/.test(kd) || kd === '0') continue;
+      rows.push({
+        'AREA': src.area, 'KD OUTLET': kd, 'NAMA OUTLET': T(r[2]), 'ALAMAT': T(T(r[3]) + ' ' + T(r[4])),
+        'KABUPATEN': T(r[5]), 'KECAMATAN': T(r[6]), 'KELURAHAN': T(r[7]), 'TIPE OUTLET': T(r[9]),
+        'KD SALES': T(r[10]), 'NAMA SALES': T(r[11]) || '(TANPA SALES)', 'HARI KUNJUNGAN': T(r[12]) === '*' ? '-' : (T(r[12]) || '-'),
+        'POLA': T(r[13]) || '-', 'FLAG': T(r[14]) || '-', 'TGL REGISTER': date(r[15]), 'TGL UPDATE': date(r[16])
+      });
+    }
+    return [{ ds: 'outlet', part: src.area, area: src.area, label: 'Daftar Outlet ' + src.area, source: src, rows: rows }];
+  }
+
+  /* ---------------- Daftar Stock Gudang ---------------- */
+  function parseStok(a) {
+    const src = source(a[1] && a[1][0]);
+    const tm = firstText(a, 6).match(/Tgl Transaksi Gudang\s*:\s*(\d{1,2} \w+ \d{4})/i);
+    const tgl = tm ? date(tm[1]) : '';
+    const rows = [];
+    for (let i = 0; i < a.length; i++) {
+      const r = a[i], pcode = T(r[0]);
+      if (!/^\d{4,}$/.test(pcode)) continue;
+      const sat = T(r[2]), u = units(sat), pcs = qty(r[3], sat);
+      rows.push({
+        'AREA': src.area, 'PCODE': pcode, 'NAMA BARANG': T(r[1]), 'SATUAN': sat, 'STOK PCS': pcs, 'STOK CRT': Math.round(pcs / u.big * 1000) / 1000,
+        'ON ORDER PCS': qty(r[4], sat), 'NILAI BELI': num(r[5]), 'NILAI JUAL': num(r[6]), 'TGL STOK': tgl
+      });
+    }
+    return [{ ds: 'stok', part: src.area, area: src.area, label: 'Stok Gudang ' + src.area + (tgl ? ' • ' + tgl : ''), source: src, rows: rows }];
+  }
+
+  /* ---------------- Master Item / Produk ---------------- */
+  function parseProduk(ws) {
+    const a = aoa(ws);
+    const hi = a.findIndex(function (r) { return r.some(function (c) { return T(c).toUpperCase() === 'KD_SKU'; }); });
+    const H = a[hi].map(function (h) { return T(h).toUpperCase().replace(/_/g, ' ').replace(/\s+/g, ' '); });
+    const rows = [];
+    for (let i = hi + 1; i < a.length; i++) {
+      const r = a[i], o = {};
+      let ok = false;
+      H.forEach(function (h, j) { if (!h || h === 'NO') return; const v = r[j]; o[h] = typeof v === 'number' ? v : T(v); if (h === 'KD SKU' && T(v)) ok = true; });
+      if (!ok) continue;
+      o['PCODE'] = T(o['KD SKU']); delete o['KD SKU'];
+      rows.push(o);
+    }
+    return [{ ds: 'produk', part: 'ALL', area: '', label: 'Master Produk (' + rows.length + ' SKU)', rows: rows }];
+  }
+
+  /* ---------------- List Peserta Loyalty (+ TAT periode P1..P5) ---------------- */
+  function parseLoyalty(wb) {
+    const ws = wb.Sheets['LIST PESERTA'] || wb.Sheets[wb.SheetNames[0]];
+    const a = aoa(ws);
+    const tt = T(a[0] && a[0][0]).toUpperCase();
+    const pm = tt.match(/(JANUARI|FEBRUARI|MARET|APRIL|MEI|JUNI|JULI|AGUSTUS|SEPTEMBER|OKTOBER|NOVEMBER|DESEMBER)\s+(\d{4})/);
+    const period = pm ? pm[2] + '-' + pad(BULAN[pm[1]]) : '';
+    const hi = a.findIndex(function (r) { return T(r[4]).toUpperCase() === 'KODEOUTLET'; });
+    const H = a[hi].map(function (h) { return T(h).toUpperCase(); });
+    const col = function (n) { return H.indexOf(n); };
+    const rows = [];
+    for (let i = hi + 1; i < a.length; i++) {
+      const r = a[i], kd = T(r[col('KODEOUTLET')]);
+      if (!/^\d+$/.test(kd)) continue;
+      const o = { 'BULAN': period, 'REGION': T(r[col('REGION')]), 'CABANG': T(r[col('CABANG')]), 'KODE DIST': T(r[col('KODE DIST')]),
+        'AREA': T(r[col('AREA')]).toUpperCase(), 'KD OUTLET': kd, 'NAMA OUTLET': T(r[col('NAMA OUTLET')]), 'STATUS LOYALTY': T(r[col('STATUS')]),
+        'KELAS': T(r[col('KELAS')]), 'GRBM': T(r[col('GRBM')]), 'TARGET': num(r[col('TARGET')]) };
+      for (let p = 1; p <= 6; p++) { const j = col('TARGET P' + p); if (j > -1) o['TARGET P' + p] = num(r[j]); }
+      rows.push(o);
+    }
+    // TAT: rentang tanggal faktur tiap periode
+    const tat = [];
+    const wt = wb.Sheets['TAT'];
+    if (wt) aoa(wt).forEach(function (r) {
+      const m = T(r[0]).toUpperCase().match(/P(\d)/);
+      if (m && /TGT/.test(T(r[0]).toUpperCase())) { const d1 = date(r[1]), d2 = date(r[3]); if (d1 && d2) tat.push({ p: 'P' + m[1], from: d1, to: d2, bobot: num(r[4]) }); }
+    });
+    return [{ ds: 'loyalty', part: period || 'ALL', area: '', period: period, label: 'Peserta Loyalty ' + (period || '') + ' (' + rows.length + ' toko' + (tat.length ? ', ' + tat.length + ' periode' : '') + ')', rows: rows, extra: { tat: tat } }];
+  }
+
+
+  const BLN_RE = /(JANUARI|FEBRUARI|MARET|APRIL|MEI|JUNI|JULI|AGUSTUS|SEPTEMBER|OKTOBER|NOVEMBER|DESEMBER)[\s_\-]*(\d{4})/;
+  function periodFromName(name) { const m = String(name || '').toUpperCase().match(BLN_RE); return m ? m[2] + '-' + pad(BULAN[m[1]]) : ''; }
+  const areaKey = function (a) { return T(a).toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+
+  /* ---------------- Target LPH (pivot "By Area": BM, KODE, AREA, BUSINESS UNIT, KD SKU, NM SKU, QTY, VALUE) ---------------- */
+  function parseLPH(wb, fileName) {
+    const ws = wb.Sheets['By Area'] || wb.Sheets[wb.SheetNames.find(function (n) { return /AREA/i.test(n); }) || wb.SheetNames[0]];
+    const a = aoa(ws);
+    const hi = a.findIndex(function (r) { return r.some(function (c) { return T(c).toUpperCase() === 'KD SKU'; }); });
+    const H = a[hi].map(function (h) { return T(h).toUpperCase(); });
+    const c = function (re) { return H.findIndex(function (h) { return re.test(h); }); };
+    const iBM = c(/^BM$/), iK = c(/^KODE$/), iA = c(/^AREA$/), iBU = c(/BUSINESS UNIT/), iS = c(/^KD SKU$/), iN = c(/^NM SKU$/), iQ = c(/QTY/), iV = c(/VAL/);
+    const fn = String(fileName || '').toUpperCase();
+    const pm = fn.match(/LPH[\s_\-]+([A-Z0-9]+)/);
+    const principal = pm ? pm[1] : 'LPH';
+    let period = periodFromName(fn);
+    if (!period) { const mm = firstText(a, 8).toUpperCase().match(/\b(JAN|FEB|MAR|APR|MAY|MEI|JUN|JUL|AUG|AGU|SEP|OCT|OKT|NOV|DEC|DES)\b/); if (mm) period = new Date().getFullYear() + '-' + pad(BULAN[mm[1]]); }
+    const cur = { bm: '', k: '', a: '', bu: '' }, rows = [];
+    const take = function (v) { v = T(v); return v && !/TOTAL/i.test(v) ? v : ''; };
+    for (let i = hi + 1; i < a.length; i++) {
+      const r = a[i];
+      if (take(r[iBM])) cur.bm = take(r[iBM]);
+      if (iK > -1 && take(r[iK])) cur.k = take(r[iK]);
+      if (iA > -1 && take(r[iA])) cur.a = take(r[iA]).toUpperCase();
+      if (iBU > -1 && take(r[iBU])) cur.bu = take(r[iBU]);
+      const sku = T(r[iS]);
+      if (!/^\d{4,}$/.test(sku)) continue;
+      rows.push({ 'BULAN': period, 'PRINCIPAL LPH': principal, 'BM': cur.bm, 'KODE DIST': cur.k, 'AREA': cur.a, 'BUSINESS UNIT': cur.bu, 'PCODE': sku, 'NAMA SKU': T(r[iN]),
+        'TARGET QTY': Math.round(num(r[iQ]) * 100) / 100, 'TARGET VALUE': Math.round(num(r[iV])) });
+    }
+    return [{ ds: 'lph', part: principal + '|' + period, period: period, area: '', label: 'Target LPH ' + principal + ' • ' + period, rows: rows }];
+  }
+
+  /* ---------------- Report Sales Indirect (Sell In dari PMA ke distributor) ---------------- */
+  function parseSellIn(ws) {
+    const a = aoa(ws);
+    const hi = a.findIndex(function (r) { return r.some(function (x) { return T(x).toUpperCase() === 'KODE MATERIAL'; }); });
+    const H = a[hi].map(function (h) { return T(h).toUpperCase(); });
+    const g = function (r, n) { const j = H.indexOf(n); return j < 0 ? '' : r[j]; };
+    const rows = [];
+    for (let i = hi + 1; i < a.length; i++) {
+      const r = a[i], pc = T(g(r, 'KODE MATERIAL')), tgl = date(g(r, 'TANGGAL'));
+      if (!/^\d{4,}$/.test(pc) || !tgl) continue;
+      const stt = T(g(r, 'STATUS')).toUpperCase(), sg = /RETUR|RETURN|CANCEL/.test(stt) && num(g(r, 'QUANTITY')) > 0 ? -1 : 1;
+      rows.push({ 'BULAN': tgl.slice(0, 7), 'TANGGAL': tgl, 'WEEK': T(g(r, 'WEEK')), 'STATUS': stt, 'NO BILLING': T(g(r, 'NO.BILLING')), 'NOMOR DO': T(g(r, 'NOMOR DO')), 'NOMOR SJ': T(g(r, 'NOMOR SJ')),
+        'KD DISTR': T(g(r, 'KD DISTR.')), 'NAMA DISTRIBUTOR': T(g(r, 'NAMA DISTRIBUTOR')), 'AREA': T(g(r, 'KOTA TUJUAN')).toUpperCase(), 'PLANT': T(g(r, 'PLANT')),
+        'PRINCIPAL SI': T(g(r, 'PRINCIPLE')), 'DIVISION': T(g(r, 'DIVISION')), 'UMBRELLA BRAND': T(g(r, 'UMBRELLA BRAND')), 'PCODE': pc, 'NAMA BARANG': T(g(r, 'NAMA MATERIAL')),
+        'QTY CTN': sg * num(g(r, 'QUANTITY')), 'QTY PCS': sg * num(g(r, 'QTY IN PCS')), 'GROSS INCL': sg * num(g(r, 'GROSS INCL')), 'GROSS EXCL': sg * num(g(r, 'GROSS EXCL')),
+        'NET VALUE': sg * num(g(r, 'NET VALUE')), 'NET + TAX': sg * num(g(r, 'NET + TAX')), 'RBM': T(g(r, 'RBM')) });
+    }
+    const byP = {};
+    rows.forEach(function (x) { (byP[x.BULAN] = byP[x.BULAN] || []).push(x); });
+    return Object.keys(byP).sort().map(function (p) { return { ds: 'sellin', part: p, period: p, area: '', label: 'Sell In (Report Sales Indirect) • ' + p, rows: byP[p], merge: 'NO BILLING' }; });
+  }
+
+
+  /** Area dari nama file: "SURAT JALAN 7669881624 (BAGAN SIAPIAPI).PDF" → BAGAN SIAPIAPI • "Progress AR SIAK per 14 Des" → SIAK • "LBP_ALL_DURI" → DURI */
+  function areaFromName(name) {
+    let n = String(name || '').replace(/\.[^.]+$/, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+    let m = n.match(/\(([^)]+)\)/);
+    if (m) return m[1].trim();
+    m = n.match(/SURAT JALAN\s+\d*\s*(.+)$/) || n.match(/\bAR\s+(.+?)\s+PER\b/) || n.match(/(?:LBP ALL|LBP|STOK|STOCK|LIST TOKO|DAFTAR OUTLET)\s+(.+)$/);
+    if (m) return m[1].replace(/\b(PER|TGL|TANGGAL)\b.*$/, '').replace(/\d+/g, '').trim();
+    return '';
+  }
+
+  /* ---------------- Progress AR (piutang distributor) ---------------- */
+  function parseAR(wb, fileName) {
+    const ws = wb.Sheets['AR'] || wb.Sheets[wb.SheetNames[0]];
+    const a = aoa(ws);
+    const title = firstText(a, 8).toUpperCase();
+    const tm = title.match(/PER\s+(\d{1,2})\s+(JANUARI|FEBRUARI|MARET|APRIL|MEI|JUNI|JULI|AGUSTUS|SEPTEMBER|OKTOBER|NOVEMBER|DESEMBER)\s+(\d{4})/);
+    const tgl = tm ? tm[3] + '-' + pad(BULAN[tm[2]]) + '-' + pad(+tm[1]) : date(new Date());
+    const hi = a.findIndex(function (r) { return r.some(function (x) { return /^CUST\.?\s*NO/i.test(T(x)); }); });
+    const H = a[hi].map(function (h) { return T(h).toUpperCase(); });
+    const c = function (re) { return H.findIndex(function (h) { return re.test(h); }); };
+    const iC = c(/^CUST/), iN = c(/NAME|NAMA/), iCity = c(/CITY|KOTA/), iA = c(/ASSIGN/), iR = c(/REFER/), iS = c(/^STAT/), iD = c(/DOC/), iP = c(/PMNT|PAYMENT/), iTB = c(/TO BE/), iAmt = c(/AMT|AMOUNT|NILAI/), iTx = c(/^TEXT/), iTop = c(/^TOP/), iN1 = c(/NOTE 1/), iN2 = c(/NOTE 2/);
+    const fArea = areaFromName(fileName);
+    const rows = [];
+    let pending = [];
+    const DAY = 864e5, rep = new Date(tgl + 'T00:00:00');
+    for (let i = hi + 1; i < a.length; i++) {
+      const r = a[i], kd = T(r[iC]);
+      if (!kd) {   // baris subtotal: labelnya jadi kategori baris di atasnya
+        const lab = r.map(T).find(function (x) { return x && !/^[\d.,\-]+$/.test(x); });
+        if (lab && !/GRAND TOTAL|^TOTAL/i.test(lab)) { pending.forEach(function (o) { o['KATEGORI'] = lab.toUpperCase(); }); }
+        pending = [];
+        continue;
+      }
+      const due = date(r[iTB]) || date(r[iP]), doc = date(r[iD]);
+      const sisa = due ? Math.round((new Date(due + 'T00:00:00') - rep) / DAY) : null;
+      const o = { 'TGL LAPORAN': tgl, 'AREA': fArea || T(r[iCity]).toUpperCase(), 'KD DIST': kd, 'NAMA DIST': T(r[iN]), 'KOTA': T(r[iCity]).toUpperCase(),
+        'NO DO': T(r[iA]), 'NO BILLING': T(r[iR]), 'STATUS SAP': T(r[iS]).replace(/^@\w+@/, ''), 'TGL DOKUMEN': doc, 'JATUH TEMPO': date(r[iP]), 'JATUH TEMPO BARU': date(r[iTB]),
+        'NILAI AR': num(r[iAmt]), 'TOP': T(r[iTop]), 'KETERANGAN': T(r[iTx]), 'CATATAN 1': T(r[iN1]), 'CATATAN 2': T(r[iN2]), 'KATEGORI': '-',
+        'UMUR (HARI)': doc ? Math.round((rep - new Date(doc + 'T00:00:00')) / DAY) : null, 'SISA HARI KE JT': sisa,
+        'BUCKET': sisa == null ? '-' : sisa < 0 ? '1. OVERDUE' : sisa <= 7 ? '2. JATUH TEMPO <= 7 HARI' : '3. BELUM JATUH TEMPO',
+        'JENIS': /LISENSI/i.test(T(r[iA])) ? 'LISENSI' : num(r[iAmt]) < 0 ? 'KREDIT/RETUR' : 'FAKTUR' };
+      rows.push(o); pending.push(o);
+    }
+    const area = rows[0] ? rows[0].AREA : (fArea || 'UMUM');
+    return [{ ds: 'ar', part: area, area: area, period: tgl.slice(0, 7), label: 'Progress AR ' + area + ' • per ' + tgl.split('-').reverse().join('/'), rows: rows }];
+  }
+
+  /* ---------------- Surat Jalan PMA (PDF → baris teks per halaman) ---------------- */
+  function parseSJ(pages, fileName) {
+    const fArea = areaFromName(fileName);
+    const d8 = function (s) { const m = String(s || '').match(/(\d{2})\.(\d{2})\.(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; };
+    const rows = [], seen = {};
+    pages.forEach(function (lines) {
+      const tx = lines.join('\n');
+      const g = function (re) { const m = tx.match(re); return m ? m[1].trim() : ''; };
+      const no = g(/NO\.\s*DOKUMEN\s*\n?\s*(\d{6,})/i) || g(/SURAT JALAN[^\d]*(\d{8,})/i);
+      if (!no) return;
+      const doL = lines.find(function (l) { return /Ref\.\s*DO/i.test(l); }) || '';
+      const nama = (doL.match(/Ref\.\s*DO\s*:\s*\d+\s*(.*)$/i) || [])[1] || '';
+      const addr = lines.find(function (l) { return /\b\d{5}\s*$/.test(l) && !/SEAL|DOKUMEN/i.test(l); }) || '';
+      const kota = (addr.match(/([A-Z][A-Z .]+?)\s+\d{5}\s*$/) || [])[1] || '';
+      const head = { 'NO SJ': no, 'TGL SJ': d8(g(/TANGGAL\s*DOC\s*:\s*([\d.]+)/i)), 'NO DO': g(/Ref\.\s*DO\s*:\s*(\d+)/i), 'ETA': d8(g(/ETA\s*:\s*([\d.]+)/i)),
+        'KENDARAAN': g(/KENDARAAN\s*:\s*(\S+)/i), 'EKSPEDISI': g(/EKSPEDISI\s*:\s*([^\n]+)/i), 'PLANT': g(/(P\d{3}\s*-\s*[^\n]+)/), 'KD DIST': g(/DITUJUKAN KEPADA\s*:\s*(\w+)/i),
+        'NAMA DIST': nama.trim(), 'KOTA TUJUAN': kota.replace(/^(PT\.?|CV\.?|ERSADA,?)\s+/g, '').trim(), 'AREA': fArea || kota.trim(), 'SEAL': g(/Seal Info\s*:\s*([^\n]+)/i).replace(/,+\.?$/, '') };
+      lines.forEach(function (l) {
+        const m = l.match(/^(\d{1,4})\s+(\d{5,7})\s+(.+?)\s+([\d.,]+)\s+(CTN|CRT|KRT|BOX|PCS|PAK|BAL|DUS|COLIE)\b/i);
+        if (!m) return;
+        const k = no + '|' + m[1];
+        if (seen[k]) return; seen[k] = 1;
+        rows.push(Object.assign({ 'BULAN': head['TGL SJ'].slice(0, 7) }, head, { 'NO ITEM': +m[1], 'PCODE': m[2], 'NAMA BARANG': m[3].replace(/\s+/g, ' '), 'QTY': num(m[4]), 'SATUAN': m[5].toUpperCase() }));
+      });
+    });
+    const byP = {};
+    rows.forEach(function (x) { (byP[x.BULAN] = byP[x.BULAN] || []).push(x); });
+    const nos = Object.keys(rows.reduce(function (o, r) { o[r['NO SJ']] = 1; return o; }, {}));
+    return Object.keys(byP).map(function (p) { return { ds: 'sj', part: p, period: p, area: '', label: 'Surat Jalan ' + nos.join(', ') + ' • ' + (rows[0] ? rows[0].AREA : '') + ' • ' + byP[p].length + ' item', rows: byP[p], merge: 'NO SJ' }; });
+  }
+
+  /* ---------------- Tabel Excel biasa (header di baris pertama berisi teks) ---------------- */
+  function parseGeneric(ws, name) {
+    const a = aoa(ws);
+    const hi = a.findIndex(function (r) { return r.filter(function (c) { return typeof c === 'string' && T(c); }).length >= 2; });
+    if (hi < 0) return [];
+    const H = [];
+    a[hi].forEach(function (h, j) { let k = T(h).toUpperCase() || 'KOLOM ' + (j + 1); while (H.indexOf(k) > -1) k += '_'; H.push(k); });
+    const rows = [];
+    for (let i = hi + 1; i < a.length; i++) {
+      const r = a[i];
+      if (!r.some(function (c) { return T(c) !== ''; })) continue;
+      const o = {};
+      H.forEach(function (h, j) { const v = r[j]; o[h] = v instanceof Date ? date(v) : typeof v === 'number' ? v : T(v); });
+      rows.push(o);
+    }
+    const id = 'x_' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30);
+    return [{ ds: id, part: 'ALL', area: '', label: 'Tabel: ' + name + ' (' + rows.length + ' baris)', rows: rows, custom: name }];
+  }
+
+  /**
+   * Kenali & urai satu file Excel.
+   * @return {Array} bagian data siap simpan.
+   */
+  function parseWorkbook(wb, fileName) {
+    const first = wb.Sheets[wb.SheetNames[0]], a = aoa(first, false), head = firstText(a, 14).toUpperCase();
+    const fix = function (ps) { const fa = areaFromName(fileName); if (fa) ps.forEach(function (p) { if (p.area === 'UMUM' || !p.area) { p.area = fa; p.rows.forEach(function (r) { r.AREA = fa; }); p.part = p.part.replace(/^UMUM/, fa); p.label = p.label.replace('UMUM', fa); } }); return ps; };
+    if (/BUKU PENJUALAN/.test(head)) return fix(parseLBP(a));
+    if (/DAFTAR OUTLET/.test(head)) return fix(parseOutlet(a));
+    if (/DAFTAR STOCK|DAFTAR STOK/.test(head)) return fix(parseStok(a));
+    if (wb.SheetNames.indexOf('LIST PESERTA') > -1 || /LIST TOKO LOYALTY/.test(head)) return parseLoyalty(wb);
+    if (wb.SheetNames.indexOf('By Area') > -1 || /TARGET[\s_\-]*LPH/i.test(fileName || '')) return parseLPH(wb, fileName);
+    if (/KODE MATERIAL/.test(head) && /NO\.BILLING|STATUS/.test(head)) return parseSellIn(first);
+    if (/PROGRESS AR|REPORT AR/.test(head) || (wb.SheetNames.indexOf('AR') > -1 && /CUST/.test(head))) return parseAR(wb, fileName);
+    for (const n of wb.SheetNames) {
+      const h = firstText(aoa(wb.Sheets[n], false), 3).toUpperCase();
+      if (/KD_SKU/.test(h) && /PRINCIPAL/.test(h)) return parseProduk(wb.Sheets[n]);
+    }
+    const base = String(fileName || 'Tabel').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+    return parseGeneric(first, base);
+  }
+
+  return { parseWorkbook: parseWorkbook, parseSJ: parseSJ, areaFromName: areaFromName, areaKey: areaKey, num: num, qty: qty, date: date, units: units };
+})();
+
+/* =====================================================================
+ *  DATA STUDIO — menu BI buatan sendiri (tanpa kode)
+ *  • Data mentah (LBP, Daftar Outlet, Stok, Master Item, Loyalty, Excel biasa)
+ *    disimpan per bulan di Supabase Storage: {cabang}/ds/{jenis}/{bagian}.json.gz
+ *  • Data digabung otomatis (PCODE, KD OUTLET, KD SALES)
+ *  • Menu disusun Super Admin (semua cabang) / Admin (cabangnya), tabel ds_menus
+ * ===================================================================== */
+const DS = (function () {
+  'use strict';
+  const K = WAM.kit, S = WAM.state, sb = WAM.sb;
+  const esc = K.esc;
+  const pad = function (n) { return (n < 10 ? '0' : '') + n; };
+  const BLN = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const perLabel = function (p) { const m = String(p || '').match(/^(\d{4})-(\d{2})$/); return m ? BLN[+m[2]] + ' ' + m[1] : (p || '-'); };
+  const st = { menus: [], tableOk: true, cache: {}, view: null, charts: [] };
+
+  /* ================= DATASET ================= */
+  const BASE_LABEL = { lbp: 'Penjualan (LBP)', outlet: 'Daftar Outlet', stok: 'Stok Gudang', produk: 'Master Produk', loyalty: 'Peserta Loyalty' };
+  const DATASETS = {
+    penjualan: { label: 'Penjualan detail (LBP + Produk + Outlet + Loyalty)', periodic: true, need: ['lbp'] },
+    outlet: { label: 'Outlet (Daftar Outlet + omset & transaksi bulan)', periodic: true, need: ['outlet'] },
+    loyalty: { label: 'Loyalty (target vs actual, P1–P5)', periodic: true, need: ['loyalty'] },
+    stok: { label: 'Stok (Stok + Produk + rata-rata jual & DOI)', periodic: true, need: ['stok'] },
+    produk: { label: 'Master Produk', periodic: false, need: ['produk'] },
+    sellin: { label: 'Sell In detail (Report Sales Indirect + Produk)', periodic: true, need: ['sellin'] },
+    lph: { label: 'Target LPH vs Sell In & Sell Out (KPI ABM)', periodic: true, need: ['lph'] },
+    target: { label: 'Target Manual vs Actual (target sales, eceran, dll.)', periodic: true, need: ['target'] },
+    ar: { label: 'Progress AR (piutang per area, umur & jatuh tempo)', periodic: false, need: ['ar'] },
+    sj: { label: 'Surat Jalan (barang dalam perjalanan per area)', periodic: true, need: ['sj'] }
+  };
+  const PERIOD_SRC = { loyalty: ['loyalty', 'lbp'], lph: ['lph', 'sellin', 'lbp'], sellin: ['sellin'], target: ['target'], sj: ['sj'] };
+  const PROD_FIELDS = ['PRINCIPAL', 'CATEGORY', 'BRAND', 'SUB BRAND', 'PRIMER BRAND', 'DIVISI', 'ECERAN', 'ECERAN (KSNI)', 'MARK', 'FLAVOUR', 'NPL', 'BUSDEV', 'STATUS PRODUK', 'NAMA SKU PARENT'];
+
+  function idx() { const p = (S.meta && S.meta.pdfs) || {}; return p.ds || { parts: {}, extra: {}, custom: {} }; }
+  function parts(ds) { const P = idx().parts || {}; return Object.keys(P).map(function (k) { return Object.assign({ key: k }, P[k]); }).filter(function (p) { return !ds || p.ds === ds; }); }
+  function datasetList() {
+    const out = Object.keys(DATASETS).map(function (k) { return { id: k, label: DATASETS[k].label, periodic: DATASETS[k].periodic }; });
+    const cu = idx().custom || {};
+    Object.keys(cu).forEach(function (k) { out.push({ id: k, label: 'Tabel: ' + cu[k], periodic: false, custom: true }); });
+    return out;
+  }
+  function periods(dsId) {
+    const need = PERIOD_SRC[dsId] || ['lbp'];
+    const set = {};
+    parts().forEach(function (p) { if (p.period && need.indexOf(p.ds) > -1) set[p.period] = 1; });
+    return Object.keys(set).sort().reverse();
+  }
+  const slug = function (s) { return String(s).replace(/[^A-Za-z0-9-]+/g, '_'); };
+
+  async function fetchPart(p) {
+    const ck = p.path + '|' + p.at;
+    if (st.cache[ck]) return st.cache[ck];
+    let text = null;
+    const c = await K.idbGet('ds:' + p.path);
+    if (c && c.at === p.at) text = c.text;
+    else {
+      const r = await sb.storage.from(K.BUCKET).download(S.cabang + '/' + p.path);
+      if (r.error) throw new Error('Data "' + p.label + '" tidak bisa diunduh: ' + r.error.message);
+      text = await K.gunzip(r.data);
+      K.idbSet('ds:' + p.path, { at: p.at, text: text });
+    }
+    const rows = JSON.parse(text);
+    st.cache[ck] = rows;
+    return rows;
+  }
+  async function rowsOf(ds, period) {
+    const ps = parts(ds).filter(function (p) { return !period || !p.period || period === '*' || p.period === period; });
+    const all = await Promise.all(ps.map(fetchPart));
+    return [].concat.apply([], all);
+  }
+
+  const dim = function (ym) { const m = String(ym).match(/^(\d{4})-(\d{2})$/); return m ? new Date(+m[1], +m[2], 0).getDate() : 30; };
+  /** Hari berjalan per bulan = tanggal data terakhir di bulan itu. */
+  function daysGone(lists) {
+    const g = {};
+    lists.forEach(function (L) { L.forEach(function (r) { const t = r.TANGGAL; if (t && (!g[r.BULAN] || t > g[r.BULAN])) g[r.BULAN] = t; }); });
+    const o = {}; Object.keys(g).forEach(function (b) { o[b] = +g[b].slice(8, 10); });
+    return o;
+  }
+  /** Target LPH (per area × SKU) + actual Sell In (Report Sales Indirect) + actual Sell Out (LBP). */
+  async function buildLph(per) {
+    const T = await rowsOf('lph', per), SI = await rowsOf('sellin', per), L = await rowsOf('lbp', per), P = await rowsOf('produk');
+    const cab = String(S.cabang || '').toUpperCase();
+    let TT = T.filter(function (r) { return String(r.BM).toUpperCase().indexOf(cab) > -1; });
+    if (!TT.length) TT = T;
+    const AK = DSP.areaKey, areaName = {}, pm = {};
+    P.forEach(function (x) { pm[x.PCODE] = x; });
+    TT.forEach(function (r) { areaName[AK(r.AREA)] = r.AREA; });
+    const limit = Object.keys(areaName).length > 0;
+    const M = {}, out = [];
+    const get = function (b, area, pc, nama, prin) {
+      const k = b + '|' + AK(area) + '|' + pc;
+      if (!M[k]) {
+        const p = pm[pc] || {};
+        M[k] = { 'BULAN': b, 'PRINCIPAL': prin || p.PRINCIPAL || '-', 'AREA': areaName[AK(area)] || String(area).toUpperCase(), 'BM': '', 'KODE DIST': '', 'BUSINESS UNIT': '-', 'PCODE': pc, 'NAMA BARANG': nama || p['NAMA SKU'] || pc,
+          'TARGET QTY': 0, 'TARGET VALUE': 0, 'SELL IN QTY': 0, 'SELL IN VALUE': 0, 'SELL IN NET': 0, 'SELL OUT QTY': 0, 'SELL OUT VALUE': 0 };
+        PROD_FIELDS.forEach(function (f) { if (f !== 'PRINCIPAL') M[k][f] = p[f] == null || p[f] === '' ? '(tanpa master)' : p[f]; });
+        out.push(M[k]);
+      }
+      return M[k];
+    };
+    TT.forEach(function (r) { const o = get(r.BULAN, r.AREA, r.PCODE, r['NAMA SKU'], r['PRINCIPAL LPH']); o.BM = r.BM; o['KODE DIST'] = r['KODE DIST']; o['BUSINESS UNIT'] = r['BUSINESS UNIT']; o['PRINCIPAL'] = r['PRINCIPAL LPH']; o['TARGET QTY'] += r['TARGET QTY']; o['TARGET VALUE'] += r['TARGET VALUE']; });
+    SI.forEach(function (r) { if (limit && !areaName[AK(r.AREA)]) return; const o = get(r.BULAN, r.AREA, r.PCODE, r['NAMA BARANG']); o['SELL IN QTY'] += r['QTY CTN']; o['SELL IN VALUE'] += r['GROSS INCL']; o['SELL IN NET'] += r['NET + TAX']; });
+    L.forEach(function (r) { if (limit && !areaName[AK(r.AREA)]) return; const o = get(r.BULAN, r.AREA, r.PCODE, r['NAMA BARANG']); o['SELL OUT QTY'] += r['QTY CRT']; o['SELL OUT VALUE'] += r.TOTAL; });
+    const gSI = daysGone([SI]), gSO = daysGone([L]);
+    out.forEach(function (o) {
+      ['SELL IN QTY', 'SELL OUT QTY'].forEach(function (f) { o[f] = Math.round(o[f] * 100) / 100; });
+      const d = dim(o.BULAN);
+      o['TARGET QTY TD SI'] = Math.round(o['TARGET QTY'] * (gSI[o.BULAN] || d) / d * 100) / 100;
+      o['TARGET VALUE TD SI'] = Math.round(o['TARGET VALUE'] * (gSI[o.BULAN] || d) / d);
+      o['TARGET QTY TD SO'] = Math.round(o['TARGET QTY'] * (gSO[o.BULAN] || d) / d * 100) / 100;
+      o['GAP SELL IN VALUE'] = Math.max(0, o['TARGET VALUE'] - o['SELL IN VALUE']);
+      o['GAP SELL IN QTY'] = Math.max(0, Math.round((o['TARGET QTY'] - o['SELL IN QTY']) * 100) / 100);
+      o['ADA TARGET'] = o['TARGET QTY'] || o['TARGET VALUE'] ? 'Ya' : 'Tidak';
+    });
+    return out;
+  }
+  /* ---------- Target Manual ---------- */
+  const TUNIT = { rp: 'Rupiah', crt: 'CRT', pcs: 'PCS', outlet: 'Outlet aktif' };
+  async function targetValues(p) {
+    const rows = await fetchPart(p), d = p.def, v = {};
+    rows.forEach(function (r) { const rk = String(r[d.rowDim]), ck = d.colDim ? String(r[d.colDim]) : ''; (v[rk] = v[rk] || {})[ck] = r.TARGET; });
+    return v;
+  }
+  async function buildTarget(per) {
+    const out = [];
+    const TP = parts('target').filter(function (p) { return p.def && (per === '*' || p.period === per); });
+    for (const p of TP) {
+      const d = p.def, vals = await targetValues(p);
+      const pen = await build('penjualan', p.period);
+      const act = {}, sets = {};
+      pen.forEach(function (r) {
+        const k = String(r[d.rowDim] === '' || r[d.rowDim] == null ? '(kosong)' : r[d.rowDim]) + '\u0001' + (d.colDim ? String(r[d.colDim] === '' || r[d.colDim] == null ? '(kosong)' : r[d.colDim]) : '');
+        if (d.unit === 'outlet') { (sets[k] = sets[k] || {})[r['KD OUTLET']] = 1; return; }
+        act[k] = (act[k] || 0) + (d.unit === 'crt' ? r['QTY CRT'] : d.unit === 'pcs' ? r['QTY PCS'] : (r[d.actual || 'TOTAL'] || 0));
+      });
+      Object.keys(sets).forEach(function (k) { act[k] = Object.keys(sets[k]).length; });
+      const g = daysGone([pen])[p.period], dd = dim(p.period);
+      (d.rows || Object.keys(vals)).forEach(function (rk) {
+        (d.colDim ? (d.cols || []) : ['']).forEach(function (ck) {
+          const t = (vals[rk] || {})[ck] || 0, a = act[rk + '\u0001' + ck] || 0;
+          if (!t && !a) return;
+          const o = { 'BULAN': p.period, 'NAMA TARGET': d.name, 'SATUAN': TUNIT[d.unit] || d.unit };
+          o[d.rowDim] = rk; if (d.colDim) o[d.colDim] = ck;
+          o.TARGET = t; o.ACTUAL = Math.round(a * 100) / 100; o['TARGET TD'] = g ? Math.round(t * g / dd * 100) / 100 : t;
+          o['ADA TARGET'] = t ? 'Ya' : 'Tidak'; o.GAP = Math.max(0, Math.round((t - a) * 100) / 100); o['% CAPAI'] = t ? a / t : 0; o.CAPAI = t && a >= t ? 'Ya' : 'Tidak';
+          out.push(o);
+        });
+      });
+    }
+    return out;
+  }
+
+  /** Bangun baris gabungan untuk dataset & periode tertentu. */
+  async function build(dsId, period) {
+    const key = dsId + '|' + period;
+    if (st.cache['B:' + key]) return st.cache['B:' + key];
+    let rows = [];
+    if (/^x_/.test(dsId)) rows = await rowsOf(dsId);
+    else if (dsId === 'produk') rows = await rowsOf('produk');
+    else if (dsId === 'sellin') {
+      const SI = await rowsOf('sellin', period || '*'), P = await rowsOf('produk');
+      const pm = {}; P.forEach(function (x) { pm[x.PCODE] = x; });
+      rows = SI.map(function (r) { const o = Object.assign({}, r), p = pm[r.PCODE] || {}; PROD_FIELDS.forEach(function (f) { o[f] = p[f] == null || p[f] === '' ? '(tanpa master)' : p[f]; }); return o; });
+    }
+    else if (dsId === 'lph') rows = await buildLph(period || '*');
+    else if (dsId === 'target') rows = await buildTarget(period || '*');
+    else if (dsId === 'ar') rows = await rowsOf('ar');
+    else if (dsId === 'sj') {
+      const SJ = await rowsOf('sj', period || '*'), SI = await rowsOf('sellin'), P = await rowsOf('produk');
+      const pm = {}, price = {}, billed = {};
+      P.forEach(function (x) { pm[x.PCODE] = x; });
+      SI.forEach(function (r) { if (r['NOMOR SJ']) billed[r['NOMOR SJ']] = r['NO BILLING']; if (r['QTY CTN'] > 0) { const q = price[r.PCODE] = price[r.PCODE] || { v: 0, q: 0 }; q.v += r['GROSS INCL']; q.q += r['QTY CTN']; } });
+      const today = GAS_ENGINE.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd'), DAY = 864e5;
+      rows = SJ.map(function (r) {
+        const o = Object.assign({}, r), p = pm[r.PCODE] || {}, pr = price[r.PCODE];
+        PROD_FIELDS.forEach(function (f) { o[f] = p[f] == null || p[f] === '' ? '(tanpa master)' : p[f]; });
+        o['SISA HARI KE ETA'] = r.ETA ? Math.round((new Date(r.ETA + 'T00:00:00') - new Date(today + 'T00:00:00')) / DAY) : null;
+        o['STATUS KIRIM'] = !r.ETA ? '-' : r.ETA >= today ? 'DALAM PERJALANAN' : 'LEWAT ETA (CEK TERIMA)';
+        o['SUDAH DITAGIH'] = billed[r['NO SJ']] ? 'Ya' : 'Tidak';
+        o['NO BILLING'] = billed[r['NO SJ']] || '';
+        o['NILAI (PERKIRAAN)'] = pr && pr.q ? Math.round(r.QTY * pr.v / pr.q) : 0;
+        return o;
+      });
+    }
+    else {
+      const per = period || '*';
+      const L = await rowsOf('lbp', per), O = await rowsOf('outlet'), P = await rowsOf('produk');
+      const Y = (dsId === 'stok') ? [] : await rowsOf('loyalty', per);
+      const pm = {}; P.forEach(function (x) { pm[x.PCODE] = x; });
+      const om = {}, sm = {}; O.forEach(function (x) { om[x['KD OUTLET']] = x; if (x['KD SALES']) sm[x['KD SALES']] = x['NAMA SALES']; });
+      const ym = {}; Y.forEach(function (x) { ym[x['KD OUTLET'] + '|' + x.BULAN] = x; ym[x['KD OUTLET']] = ym[x['KD OUTLET']] || x; });
+      const tat = (idx().extra || {}).tat || {};
+      const perOf = function (tgl) {
+        const t = tat[tgl.slice(0, 7)];
+        if (t) for (let i = 0; i < t.length; i++) if (tgl >= t[i].from && tgl <= t[i].to) return t[i].p;
+        return 'M' + Math.min(5, Math.ceil(+tgl.slice(8, 10) / 7));
+      };
+      if (dsId === 'penjualan') {
+        rows = L.map(function (r) {
+          const o = Object.assign({}, r), p = pm[r.PCODE] || {}, ot = om[r['KD OUTLET']] || {}, y = ym[r['KD OUTLET'] + '|' + r.BULAN];
+          PROD_FIELDS.forEach(function (f) { o[f] = p[f] == null || p[f] === '' ? '(tanpa master)' : p[f]; });
+          o['NAMA SALES'] = sm[r['KD SALES']] || r['KD SALES'];
+          ['KABUPATEN', 'KECAMATAN', 'KELURAHAN', 'FLAG', 'POLA', 'HARI KUNJUNGAN'].forEach(function (f) { o[f] = ot[f] || '-'; });
+          o['STATUS LOYALTY'] = y ? y['STATUS LOYALTY'] : 'NON LOYALTY';
+          o['KELAS LOYALTY'] = y ? y.KELAS : '-';
+          o['PERIODE'] = perOf(r.TANGGAL);
+          o['HARI'] = HARI[new Date(r.TANGGAL + 'T00:00:00').getDay()];
+          return o;
+        });
+      } else if (dsId === 'outlet') {
+        const agg = {};
+        L.forEach(function (r) {
+          const a = agg[r['KD OUTLET']] = agg[r['KD OUTLET']] || { t: 0, n: 0, q: 0, f: {}, s: {}, d: '' };
+          a.t += r.TOTAL; a.n += r.NETTO; a.q += r['QTY CRT']; a.f[r['NO FAKTUR']] = 1; a.s[r.PCODE] = 1; if (r.TANGGAL > a.d) a.d = r.TANGGAL;
+        });
+        rows = O.map(function (x) {
+          const o = Object.assign({}, x), a = agg[x['KD OUTLET']], y = ym[x['KD OUTLET']];
+          o['OMSET'] = a ? a.t : 0; o['OMSET NETTO'] = a ? a.n : 0; o['QTY CRT'] = a ? Math.round(a.q * 100) / 100 : 0;
+          o['JML FAKTUR'] = a ? Object.keys(a.f).length : 0; o['JML SKU'] = a ? Object.keys(a.s).length : 0;
+          o['TRANSAKSI'] = a ? 'Ya' : 'Tidak'; o['TGL TRANSAKSI TERAKHIR'] = a ? a.d : '';
+          o['STATUS LOYALTY'] = y ? y['STATUS LOYALTY'] : 'NON LOYALTY'; o['TARGET LOYALTY'] = y ? y.TARGET : 0;
+          return o;
+        });
+      } else if (dsId === 'loyalty') {
+        const agg = {};
+        L.forEach(function (r) {
+          const k = r['KD OUTLET'] + '|' + r.BULAN, a = agg[k] = agg[k] || { t: 0, n: 0, p: {} };
+          a.t += r.TOTAL; a.n += r.NETTO; const pp = perOf(r.TANGGAL); a.p[pp] = (a.p[pp] || 0) + r.TOTAL;
+        });
+        rows = Y.map(function (y) {
+          const o = Object.assign({}, y), a = agg[y['KD OUTLET'] + '|' + y.BULAN], ot = om[y['KD OUTLET']] || {};
+          o['NAMA SALES'] = ot['NAMA SALES'] || '-'; o['POLA'] = ot.POLA || '-';
+          o['ACTUAL'] = a ? a.t : 0; o['ACTUAL NETTO'] = a ? a.n : 0;
+          for (let i = 1; i <= 5; i++) if (y['TARGET P' + i] != null) o['ACTUAL P' + i] = a ? (a.p['P' + i] || 0) : 0;
+          o['GAP'] = Math.max(0, o.TARGET - o.ACTUAL);
+          o['% CAPAI'] = o.TARGET ? o.ACTUAL / o.TARGET : 0;
+          o['CAPAI'] = o.TARGET && o.ACTUAL >= o.TARGET ? 'Ya' : 'Tidak';
+          o['TRANSAKSI'] = a ? 'Ya' : 'Tidak';
+          const t = o.TARGET / 1e6;
+          o['KELOMPOK TARGET'] = t <= 15 ? '1. <= 15 Jt' : t <= 25 ? '2. 15 - 25 Jt' : t <= 50 ? '3. 25 - 50 Jt' : t < 100 ? '4. 50 - 100 Jt' : '5. >= 100 Jt';
+          return o;
+        });
+      } else if (dsId === 'stok') {
+        const Sx = await rowsOf('stok');
+        const sale = {}, days = {};
+        L.forEach(function (r) { sale[r.PCODE] = (sale[r.PCODE] || 0) + r['QTY PCS']; days[r.TANGGAL] = 1; });
+        const nd = Math.max(1, Object.keys(days).length);
+        rows = Sx.map(function (x) {
+          const o = Object.assign({}, x), p = pm[x.PCODE] || {};
+          PROD_FIELDS.forEach(function (f) { o[f] = p[f] == null || p[f] === '' ? '(tanpa master)' : p[f]; });
+          const u = DSP.units(x.SATUAN).big || 1;
+          o['JUAL PCS'] = sale[x.PCODE] || 0; o['JUAL CRT'] = Math.round((sale[x.PCODE] || 0) / u * 100) / 100;
+          o['HARI JUAL'] = nd; o['RATA JUAL/HARI (CRT)'] = Math.round(o['JUAL CRT'] / nd * 100) / 100;
+          o['DOI (HARI)'] = o['RATA JUAL/HARI (CRT)'] ? Math.round(x['STOK CRT'] / o['RATA JUAL/HARI (CRT)']) : null;
+          return o;
+        });
+      }
+    }
+    st.cache['B:' + key] = rows;
+    return rows;
+  }
+  function fieldsOf(rows) {
+    const F = {}, order = [];
+    rows.slice(0, 400).forEach(function (r) {
+      Object.keys(r).forEach(function (k) {
+        if (!F[k]) { F[k] = { name: k, num: true, any: false }; order.push(k); }
+        const v = r[k];
+        if (v === '' || v == null) return;
+        F[k].any = true;
+        if (typeof v !== 'number') F[k].num = false;
+      });
+    });
+    return order.map(function (k) { const f = F[k]; f.num = f.num && f.any; return f; });
+  }
+
+  /* ================= MESIN HITUNG ================= */
+  const OPS = { '=': 'sama dengan', '!=': 'tidak sama', 'in': 'salah satu (pisah koma)', 'notin': 'bukan salah satu', 'contains': 'mengandung', '>': '>', '>=': '>=', '<': '<', '<=': '<=', 'empty': 'kosong', 'notempty': 'tidak kosong' };
+  function test(r, c) {
+    if (!c || !c.f) return true;
+    const v = r[c.f], s = String(v == null ? '' : v).toUpperCase(), w = String(c.v == null ? '' : c.v).toUpperCase().trim();
+    const list = function () { return w.split(',').map(function (x) { return x.trim(); }); };
+    const n = function (x) { return typeof x === 'number' ? x : DSP.num(x); };
+    switch (c.op) {
+      case '=': return s === w;
+      case '!=': return s !== w;
+      case 'in': return list().indexOf(s) > -1;
+      case 'notin': return list().indexOf(s) < 0;
+      case 'contains': return s.indexOf(w) > -1;
+      case '>': return n(v) > n(c.v);
+      case '>=': return n(v) >= n(c.v);
+      case '<': return n(v) < n(c.v);
+      case '<=': return n(v) <= n(c.v);
+      case 'empty': return s === '' || s === '-';
+      case 'notempty': return !(s === '' || s === '-');
+    }
+    return true;
+  }
+  const AGG = { sum: 'Jumlah (SUM)', count: 'Banyak baris (COUNT)', countd: 'Banyak unik (DISTINCT)', avg: 'Rata-rata', min: 'Terkecil', max: 'Terbesar' };
+  function aggOne(rows, m) {
+    let rs = rows;
+    if (m.cond && m.cond.f) rs = rows.filter(function (r) { return test(r, m.cond); });
+    const f = m.field, ag = m.agg || 'sum';
+    if (ag === 'count') return rs.length;
+    if (ag === 'countd') { const u = {}; rs.forEach(function (r) { const v = r[f]; if (v !== '' && v != null) u[v] = 1; }); return Object.keys(u).length; }
+    let s = 0, n = 0, mn = Infinity, mx = -Infinity;
+    rs.forEach(function (r) { const v = r[f]; const x = typeof v === 'number' ? v : DSP.num(v); if (v === '' || v == null) return; s += x; n++; if (x < mn) mn = x; if (x > mx) mx = x; });
+    if (ag === 'avg') return n ? s / n : 0;
+    if (ag === 'min') return n ? mn : 0;
+    if (ag === 'max') return n ? mx : 0;
+    return s;
+  }
+  function evalExpr(expr, vals) {
+    let bad = false;
+    const js = String(expr || '').replace(/\[([^\]]+)\]/g, function (_, n) { const v = vals[n.trim()]; if (v == null) bad = true; return '(' + (+v || 0) + ')'; });
+    if (bad || !/^[\d.\s+\-*/()eE]*$/.test(js) || !js.trim()) return null;
+    try { const r = Function('"use strict";return (' + js + ');')(); return isFinite(r) ? r : 0; } catch (e) { return null; }
+  }
+  /** Hitung semua ukuran (dasar dulu, lalu rumus) atas sekumpulan baris. */
+  function measureAll(rows, M) {
+    const v = {};
+    M.forEach(function (m) { if (m.kind !== 'expr') v[m.name] = aggOne(rows, m); });
+    for (let pass = 0; pass < 3; pass++) M.forEach(function (m) { if (m.kind === 'expr') v[m.name] = evalExpr(m.expr, v); });
+    return v;
+  }
+  function groupBy(rows, dims) {
+    const g = {}, order = [];
+    rows.forEach(function (r) {
+      const k = dims.map(function (d) { const x = r[d]; return x === '' || x == null ? '(kosong)' : x; });
+      const key = k.join('\u0001');
+      if (!g[key]) { g[key] = { k: k, rows: [] }; order.push(key); }
+      g[key].rows.push(r);
+    });
+    return order.map(function (k) { return g[k]; });
+  }
+
+  /* ================= FORMAT ================= */
+  const FMT = { num: 'Angka (1.234)', dec: 'Desimal (1.234,56)', rp: 'Rupiah (Rp 1.234)', jt: 'Ringkas (1,2 Jt / 1,5 M)', pct: 'Persen (rasio → 45,6%)' };
+  const nf0 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }), nf2 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }), nf1 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  function fmt(v, f) {
+    if (v == null || v === '') return '-';
+    if (typeof v !== 'number') return String(v);
+    switch (f) {
+      case 'rp': return 'Rp ' + nf0.format(Math.round(v));
+      case 'dec': return nf2.format(v);
+      case 'pct': return nf1.format(v * 100) + '%';
+      case 'jt': { const a = Math.abs(v); return a >= 1e12 ? nf1.format(v / 1e12) + ' T' : a >= 1e9 ? nf1.format(v / 1e9) + ' M' : a >= 1e6 ? nf1.format(v / 1e6) + ' Jt' : a >= 1e3 ? nf1.format(v / 1e3) + ' Rb' : nf0.format(v); }
+      default: return nf0.format(Math.round(v));
+    }
+  }
+  const cellOut = function (v) { if (typeof v === 'number') return fmt(v, Math.abs(v) >= 1000 ? 'num' : 'dec'); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v.slice(8, 10) + '/' + v.slice(5, 7) + '/' + v.slice(0, 4); return v == null ? '' : String(v); };
+
+  /* ================= MENU (tabel ds_menus) ================= */
+  async function init() {
+    st.menus = [];
+    st.cache = {};
+    if (!S.cabang) return;
+    const r = await sb.from('ds_menus').select('*').or('cabang.eq.' + S.cabang + ',cabang.is.null').order('urut');
+    if (r.error) { st.tableOk = false; console.warn('ds_menus:', r.error.message); return; }
+    st.tableOk = true;
+    st.menus = (r.data || []).slice().sort(function (a, b) { return (a.urut || 0) - (b.urut || 0) || String(a.def.label).localeCompare(String(b.def.label)); });
+  }
+  function canSee(m) {
+    const role = S.profile && S.profile.role;
+    if (role === 'superadmin') return true;
+    const R = m.def.roles || ['admin', 'pelihat', 'sales'];
+    return R.indexOf(role) > -1;
+  }
+  function menus() {
+    let lastHead = null;
+    return st.menus.filter(canSee).map(function (m) {
+      const h = m.def.heading || '';
+      const o = { sheet: 'ds:' + m.id, label: m.def.label || 'Menu BI', icon: m.def.icon || 'bi-bar-chart-line', type: 'ds' };
+      if (h && h !== lastHead) o.heading = h;
+      if (h) o.sub = true;
+      lastHead = h;
+      return o;
+    });
+  }
+  const canEdit = function (m) { return K.isSuper() || (S.profile.role === 'admin' && m.cabang === S.cabang); };
+
+  /* ================= HALAMAN ================= */
+  function page() {
+    let p = document.getElementById('dsPage');
+    if (!p) {
+      p = document.createElement('div'); p.id = 'dsPage'; p.className = 'd-none ds-page';
+      const ref = document.getElementById('tableArea');
+      ref.parentNode.insertBefore(p, ref);
+    }
+    return p;
+  }
+  function killCharts() { st.charts.forEach(function (c) { try { c.destroy(); } catch (e) { /* abaikan */ } }); st.charts = []; }
+
+  async function open(reqId, menu) {
+    const id = String(menu.sheet).slice(3);
+    if (id === 'studio') { page(); showState('ds'); $('lastUpdate').textContent = 'Susun menu, grafik & tabel'; return studio(reqId); }
+    const m = st.menus.find(function (x) { return String(x.id) === id; });
+    if (!m) { showState('error', 'Menu tidak ditemukan. Muat ulang halaman.'); return; }
+    await renderView(reqId, m.def, page(), { menu: m });
+  }
+
+  /** Tampilkan menu BI (dipakai juga untuk pratinjau di Data Studio). */
+  async function renderView(reqId, def, host, opt) {
+    opt = opt || {};
+    killCharts();
+    const dsInfo = datasetList().find(function (d) { return d.id === def.dataset; });
+    if (!dsInfo) { if (!opt.preview) { $('lastUpdate').textContent = '-'; showState('error', 'Dataset "' + (def.dataset || '-') + '" belum ada. Upload data mentah di ⚙️ Kelola Data → Data Mentah.'); } else host.innerHTML = '<div class="alert alert-warning">Pilih dataset.</div>'; return; }
+    const pers = dsInfo.periodic ? periods(def.dataset) : [];
+    const V = st.view = { def: def, host: host, period: opt.period || (def.period === 'semua' ? '*' : pers[0] || '*'), f: opt.f || {}, opt: opt, reqId: reqId };
+    if (!opt.preview) { showState('ds'); $('lastUpdate').textContent = 'Memuat data…'; }
+    host.innerHTML = '<div class="text-center text-muted py-5"><div class="spinner-border text-primary mb-2"></div><div>Menyiapkan data…</div></div>';
+    let rows;
+    try { rows = await build(def.dataset, V.period); } catch (e) { host.innerHTML = '<div class="alert alert-danger">' + esc(e.message) + '</div>'; return; }
+    if (!opt.preview && reqId !== App.reqId) return;
+    const base = rows.filter(function (r) { return (def.where || []).every(function (c) { return test(r, c); }); });
+    V.base = base;
+    const upd = parts().map(function (p) { return p.at; }).sort().pop();
+    if (!opt.preview) $('lastUpdate').textContent = (upd ? 'Data: ' + GAS_ENGINE.formatDate(new Date(upd), 'Asia/Jakarta', 'dd/MM/yyyy HH:mm') + ' • ' : '') + nf0.format(base.length) + ' baris';
+    // kerangka: periode + filter + widget
+    let h = '<div class="ds-head card border-0 shadow-sm mb-3"><div class="card-body py-2 d-flex flex-wrap gap-2 align-items-center">';
+    if (dsInfo.periodic && def.period !== 'semua') {
+      h += '<div class="d-flex align-items-center gap-1"><i class="bi bi-calendar3 text-primary"></i><select class="form-select form-select-sm" data-ds-period style="width:auto">' +
+        pers.map(function (p) { return '<option value="' + esc(p) + '"' + (p === V.period ? ' selected' : '') + '>' + esc(perLabel(p)) + '</option>'; }).join('') +
+        '<option value="*"' + (V.period === '*' ? ' selected' : '') + '>Semua bulan</option></select></div>';
+    }
+    (def.filters || []).forEach(function (f, i) {
+      const sel = V.f[f] || [];
+      h += '<div class="dropdown"><button class="btn btn-sm ' + (sel.length ? 'btn-primary' : 'btn-outline-secondary') + ' dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-ds-fbtn="' + i + '">' + esc(f) + (sel.length ? ' (' + sel.length + ')' : '') + '</button>' +
+        '<div class="dropdown-menu p-2 ds-fmenu" data-ds-fmenu="' + i + '"></div></div>';
+    });
+    if ((def.filters || []).length) h += '<button class="btn btn-sm btn-link text-danger" data-ds-reset><i class="bi bi-x-circle"></i> Reset</button>';
+    h += '<span class="ms-auto small text-muted" data-ds-count></span></div></div><div class="row g-3" data-ds-widgets></div>';
+    host.innerHTML = h;
+    const ps = host.querySelector('[data-ds-period]');
+    if (ps) ps.onchange = function () { renderView(App.reqId, def, host, Object.assign({}, opt, { period: this.value, f: V.f })); };
+    const rs = host.querySelector('[data-ds-reset]');
+    if (rs) rs.onclick = function () { V.f = {}; renderView(App.reqId, def, host, Object.assign({}, opt, { period: V.period, f: {} })); };
+    (def.filters || []).forEach(function (f, i) {
+      const btn = host.querySelector('[data-ds-fbtn="' + i + '"]');
+      btn.addEventListener('show.bs.dropdown', function () { fillFilter(host.querySelector('[data-ds-fmenu="' + i + '"]'), f, i); });
+    });
+    drawWidgets();
+  }
+  function filtered(except) {
+    const V = st.view;
+    return V.base.filter(function (r) {
+      return Object.keys(V.f).every(function (f) { const s = V.f[f]; if (f === except || !s || !s.length) return true; const v = r[f]; return s.indexOf(v === '' || v == null ? '(kosong)' : String(v)) > -1; });
+    });
+  }
+  function fillFilter(box, f, i) {
+    const V = st.view, cnt = {};
+    filtered(f).forEach(function (r) { const v = r[f] === '' || r[f] == null ? '(kosong)' : String(r[f]); cnt[v] = (cnt[v] || 0) + 1; });
+    const vals = Object.keys(cnt).sort(function (a, b) { return a.localeCompare(b, 'id', { numeric: true }); });
+    const sel = V.f[f] || [];
+    box.innerHTML = '<input class="form-control form-control-sm mb-2" placeholder="Cari…" data-q>' +
+      '<div class="d-flex gap-2 mb-1 small"><a href="#" data-all>Pilih semua</a><a href="#" data-none>Kosongkan</a></div>' +
+      '<div class="ds-flist">' + vals.map(function (v, j) {
+        return '<label class="d-flex gap-2 align-items-start small py-1" data-v="' + esc(v.toUpperCase()) + '"><input type="checkbox" class="form-check-input mt-0" value="' + esc(v) + '"' + (sel.indexOf(v) > -1 ? ' checked' : '') + '><span class="flex-grow-1">' + esc(cellOut(v)) + '</span><span class="text-muted">' + cnt[v] + '</span></label>';
+      }).join('') + '</div><button class="btn btn-sm btn-primary w-100 mt-2" data-ok>Terapkan</button>';
+    const q = box.querySelector('[data-q]');
+    q.oninput = function () { const w = this.value.toUpperCase(); box.querySelectorAll('[data-v]').forEach(function (l) { l.classList.toggle('d-none', l.getAttribute('data-v').indexOf(w) < 0); }); };
+    box.querySelector('[data-all]').onclick = function (e) { e.preventDefault(); box.querySelectorAll('[data-v]:not(.d-none) input').forEach(function (c) { c.checked = true; }); };
+    box.querySelector('[data-none]').onclick = function (e) { e.preventDefault(); box.querySelectorAll('input[type=checkbox]').forEach(function (c) { c.checked = false; }); };
+    box.querySelector('[data-ok]').onclick = function () {
+      const v = Array.prototype.map.call(box.querySelectorAll('input[type=checkbox]:checked'), function (c) { return c.value; });
+      if (v.length) V.f[f] = v; else delete V.f[f];
+      bootstrap.Dropdown.getOrCreateInstance(V.host.querySelector('[data-ds-fbtn="' + i + '"]')).hide();
+      const b = V.host.querySelector('[data-ds-fbtn="' + i + '"]');
+      b.className = 'btn btn-sm ' + (v.length ? 'btn-primary' : 'btn-outline-secondary') + ' dropdown-toggle';
+      b.textContent = f + (v.length ? ' (' + v.length + ')' : '');
+      drawWidgets();
+    };
+    setTimeout(function () { q.focus(); }, 50);
+  }
+
+  function drawWidgets() {
+    const V = st.view, def = V.def, rows = filtered(), M = def.measures || [];
+    killCharts();
+    V.host.querySelector('[data-ds-count]').textContent = nf0.format(rows.length) + ' baris';
+    const box = V.host.querySelector('[data-ds-widgets]');
+    const W = def.widgets || [];
+    if (!W.length) { box.innerHTML = '<div class="col-12"><div class="alert alert-light border">Menu ini belum punya grafik/tabel. Tambahkan di Data Studio.</div></div>'; return; }
+    box.innerHTML = W.map(function (w, i) {
+      return '<div class="col-12 col-lg-' + (+w.w || 12) + '"><div class="card border-0 shadow-sm h-100"><div class="card-body">' +
+        (w.title ? '<div class="d-flex align-items-center mb-2"><h6 class="mb-0 fw-semibold">' + esc(w.title) + '</h6><span class="ms-auto" data-ds-tools="' + i + '"></span></div>' : '<div class="text-end" data-ds-tools="' + i + '"></div>') +
+        '<div data-ds-w="' + i + '"></div></div></div></div>';
+    }).join('');
+    W.forEach(function (w, i) {
+      const el = box.querySelector('[data-ds-w="' + i + '"]'), tools = box.querySelector('[data-ds-tools="' + i + '"]');
+      const mm = function (names) { return (names || []).map(function (n) { return M.find(function (m) { return m.name === n; }); }).filter(Boolean); };
+      try {
+        if (w.type === 'kpi') wKpi(el, rows, M, mm(w.measures));
+        else if (w.type === 'chart') wChart(el, rows, M, w, mm(w.measures));
+        else if (w.type === 'pivot') wPivot(el, tools, rows, M, w);
+        else wTable(el, tools, rows, M, w, mm(w.measures));
+      } catch (e) { console.error(e); el.innerHTML = '<div class="text-danger small">Gagal menggambar: ' + esc(e.message) + '</div>'; }
+    });
+  }
+  function wKpi(el, rows, M, sel) {
+    const v = measureAll(rows, M);
+    if (!sel.length) sel = M.slice(0, 4);
+    el.innerHTML = '<div class="row g-2">' + sel.map(function (m) {
+      return '<div class="col-6 col-md-4 col-xl"><div class="ds-kpi"><div class="ds-kpi-l">' + esc(m.name) + '</div><div class="ds-kpi-v">' + esc(fmt(v[m.name], m.fmt)) + '</div>' +
+        (m.fmt === 'jt' && typeof v[m.name] === 'number' ? '<div class="ds-kpi-s">' + esc(fmt(v[m.name], 'rp')) + '</div>' : '') + '</div></div>';
+    }).join('') + '</div>';
+  }
+  const PAL = ['#2563eb', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#64748b'];
+  function wChart(el, rows, M, w, sel) {
+    if (!w.dim) { el.innerHTML = '<div class="text-muted small">Pilih kolom kategori (sumbu X).</div>'; return; }
+    if (!sel.length) sel = M.slice(0, 1);
+    if (!sel.length) { el.innerHTML = '<div class="text-muted small">Belum ada ukuran.</div>'; return; }
+    let g = groupBy(rows, [w.dim]).map(function (x) { return { k: x.k[0], v: measureAll(x.rows, M) }; });
+    const timeLike = /TANGGAL|BULAN|PERIODE|MINGGU|TGL|ETA|JATUH TEMPO/.test(w.dim) || (g.length && g.every(function (x) { return /^\d+\.\s/.test(String(x.k)); }));
+    if (timeLike) g.sort(function (a, b) { return String(a.k).localeCompare(String(b.k)); });
+    else g.sort(function (a, b) { return (b.v[sel[0].name] || 0) - (a.v[sel[0].name] || 0); });
+    const top = +w.top || 0;
+    if (top && g.length > top) {
+      const rest = g.slice(top);
+      g = g.slice(0, top);
+      if (w.other !== false && !timeLike && sel.every(function (m) { return m.kind !== 'expr' && m.agg !== 'avg' && m.agg !== 'countd'; })) {
+        const o = { k: 'Lainnya (' + rest.length + ')', v: {} };
+        sel.forEach(function (m) { o.v[m.name] = rest.reduce(function (s, x) { return s + (x.v[m.name] || 0); }, 0); });
+        g.push(o);
+      }
+    }
+    const type = w.chart || 'bar', pie = type === 'pie' || type === 'doughnut', hbar = type === 'hbar';
+    const hgt = hbar ? Math.max(220, g.length * 26 + 60) : 300;
+    el.innerHTML = '<div style="position:relative;height:' + hgt + 'px"><canvas></canvas></div>';
+    if (typeof Chart === 'undefined') { el.innerHTML = '<div class="text-danger small">Library grafik gagal dimuat (cek internet).</div>'; return; }
+    const labels = g.map(function (x) { return cellOut(x.k); });
+    const datasets = (pie ? sel.slice(0, 1) : sel).map(function (m, j) {
+      return { label: m.name, data: g.map(function (x) { const v = x.v[m.name]; return v == null ? null : m.fmt === 'pct' ? Math.round(v * 1000) / 10 : v; }),
+        backgroundColor: pie ? g.map(function (_, k) { return PAL[k % PAL.length]; }) : PAL[j % PAL.length] + (type === 'line' ? '33' : 'dd'),
+        borderColor: pie ? '#fff' : PAL[j % PAL.length], borderWidth: type === 'line' ? 2 : 1, tension: 0.25, fill: type === 'line' && sel.length === 1, borderRadius: pie ? 0 : 4, _fmt: m.fmt };
+    });
+    const ch = new Chart(el.querySelector('canvas'), {
+      type: hbar ? 'bar' : type, data: { labels: labels, datasets: datasets },
+      options: { responsive: true, maintainAspectRatio: false, indexAxis: hbar ? 'y' : 'x', animation: { duration: 300 },
+        plugins: { legend: { display: pie || sel.length > 1, position: pie ? 'right' : 'top', labels: { boxWidth: 12 } },
+          tooltip: { callbacks: { label: function (c) { const f = c.dataset._fmt, v = pie ? c.raw : c.raw; return (pie ? c.label : c.dataset.label) + ': ' + (f === 'pct' ? nf1.format(v) + '%' : fmt(v, f === 'jt' ? 'rp' : f)); } } } },
+        scales: pie ? {} : { [hbar ? 'x' : 'y']: { beginAtZero: true, ticks: { callback: function (v) { const f = sel[0].fmt; return f === 'pct' ? v + '%' : fmt(v, 'jt'); } } }, [hbar ? 'y' : 'x']: { ticks: { autoSkip: !hbar, maxRotation: 50 } } } }
+    });
+    st.charts.push(ch);
+  }
+  function toolsCsv(tools, name, getRows) {
+    tools.innerHTML = '<button class="btn btn-sm btn-outline-success" title="Unduh CSV (buka di Excel)"><i class="bi bi-download"></i></button>';
+    tools.firstChild.onclick = function () {
+      const a = getRows();
+      const csv = '﻿' + a.map(function (r) { return r.map(function (c) { c = c == null ? '' : String(c); return /[";\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(';'); }).join('\n');
+      const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); l.download = (name || 'data') + '.csv'; l.click();
+    };
+  }
+  function wTable(el, tools, rows, M, w, sel) {
+    const dims = w.dims || [];
+    let head, body, total = null, fmts;
+    if (!dims.length && !sel.length) {          // tabel detail
+      const cols = (w.cols && w.cols.length) ? w.cols : fieldsOf(rows).map(function (f) { return f.name; }).slice(0, 12);
+      head = cols; fmts = cols.map(function () { return null; });
+      body = rows.map(function (r) { return cols.map(function (c) { return r[c]; }); });
+    } else {
+      head = dims.concat(sel.map(function (m) { return m.name; }));
+      fmts = dims.map(function () { return null; }).concat(sel.map(function (m) { return m.fmt; }));
+      const g = dims.length ? groupBy(rows, dims) : [{ k: [], rows: rows }];
+      body = g.map(function (x) { const v = measureAll(x.rows, M); return x.k.concat(sel.map(function (m) { return v[m.name]; })); });
+      if (dims.length && w.total !== false) { const v = measureAll(rows, M); total = dims.map(function (_, j) { return j ? '' : 'TOTAL'; }).concat(sel.map(function (m) { return v[m.name]; })); }
+    }
+    const T = { sort: w.sort ? head.indexOf(w.sort) : (dims.length && sel.length ? dims.length : -1), dir: w.dir === 'asc' ? 1 : -1, lim: +w.limit || 100, q: '' };
+    if (T.sort < 0 && w.sort) T.sort = -1;
+    toolsCsv(tools, w.title || 'tabel', function () { return [head].concat(body.map(function (r) { return r.map(function (c, j) { return typeof c === 'number' && fmts[j] === 'pct' ? Math.round(c * 10000) / 100 + '%' : c; }); }), total ? [total] : []); });
+    function draw() {
+      let b = body;
+      if (T.q) b = b.filter(function (r) { return r.some(function (c) { return String(c).toUpperCase().indexOf(T.q) > -1; }); });
+      if (T.sort > -1) b = b.slice().sort(function (x, y) { const a = x[T.sort], c = y[T.sort]; return (typeof a === 'number' && typeof c === 'number' ? a - c : String(a).localeCompare(String(c), 'id', { numeric: true })) * T.dir; });
+      const n = b.length, show = b.slice(0, T.lim);
+      el.innerHTML = (body.length > 10 ? '<input class="form-control form-control-sm mb-2" placeholder="Cari di tabel…" value="' + esc(T.q) + '" data-tq>' : '') +
+        '<div class="table-responsive ds-tbl"><table class="table table-sm table-hover align-middle mb-1"><thead><tr>' +
+        head.map(function (h, j) { return '<th data-j="' + j + '" class="' + (fmts[j] ? 'text-end' : '') + '" role="button">' + esc(h) + (T.sort === j ? (T.dir > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        show.map(function (r) { return '<tr>' + r.map(function (c, j) { return '<td class="' + (typeof c === 'number' ? 'text-end' : '') + '">' + esc(fmts[j] ? fmt(c, fmts[j]) : cellOut(c)) + '</td>'; }).join('') + '</tr>'; }).join('') +
+        '</tbody>' + (total ? '<tfoot><tr class="fw-bold table-light">' + total.map(function (c, j) { return '<td class="' + (typeof c === 'number' ? 'text-end' : '') + '">' + esc(fmts[j] ? fmt(c, fmts[j]) : c) + '</td>'; }).join('') + '</tr></tfoot>' : '') + '</table></div>' +
+        '<div class="small text-muted">' + nf0.format(Math.min(n, T.lim)) + ' dari ' + nf0.format(n) + ' baris' + (n > T.lim ? ' • <a href="#" data-more>Tampilkan semua</a>' : '') + '</div>';
+      el.querySelectorAll('th[data-j]').forEach(function (th) { th.onclick = function () { const j = +th.getAttribute('data-j'); if (T.sort === j) T.dir = -T.dir; else { T.sort = j; T.dir = fmts[j] ? -1 : 1; } draw(); }; });
+      const mo = el.querySelector('[data-more]'); if (mo) mo.onclick = function (e) { e.preventDefault(); T.lim = 1e9; draw(); };
+      const tq = el.querySelector('[data-tq]'); if (tq) tq.oninput = function () { T.q = this.value.toUpperCase(); const p = this.selectionStart; draw(); const n2 = el.querySelector('[data-tq]'); n2.focus(); n2.setSelectionRange(p, p); };
+    }
+    draw();
+  }
+  function wPivot(el, tools, rows, M, w) {
+    const m = M.find(function (x) { return x.name === w.measure; }) || M[0];
+    if (!w.row || !w.col || !m) { el.innerHTML = '<div class="text-muted small">Pivot butuh baris, kolom, dan 1 ukuran.</div>'; return; }
+    const colsAll = groupBy(rows, [w.col]).map(function (x) { return x.k[0]; }).sort(function (a, b) { return String(a).localeCompare(String(b), 'id', { numeric: true }); }).slice(0, 40);
+    const R = groupBy(rows, [w.row]).map(function (x) {
+      const byc = {}; groupBy(x.rows, [w.col]).forEach(function (y) { byc[y.k[0]] = measureAll(y.rows, M)[m.name]; });
+      return { k: x.k[0], c: byc, t: measureAll(x.rows, M)[m.name] };
+    }).sort(function (a, b) { return (b.t || 0) - (a.t || 0); });
+    const ct = {}; groupBy(rows, [w.col]).forEach(function (y) { ct[y.k[0]] = measureAll(y.rows, M)[m.name]; });
+    const all = measureAll(rows, M)[m.name];
+    toolsCsv(tools, w.title || 'pivot', function () { return [[w.row].concat(colsAll, ['TOTAL'])].concat(R.map(function (r) { return [r.k].concat(colsAll.map(function (c) { return r.c[c] == null ? '' : r.c[c]; }), [r.t]); })); });
+    el.innerHTML = '<div class="table-responsive ds-tbl"><table class="table table-sm table-bordered align-middle mb-0"><thead class="table-light"><tr><th>' + esc(w.row) + ' \\ ' + esc(w.col) + '</th>' +
+      colsAll.map(function (c) { return '<th class="text-end">' + esc(cellOut(c)) + '</th>'; }).join('') + '<th class="text-end">TOTAL</th></tr></thead><tbody>' +
+      R.map(function (r) { return '<tr><td>' + esc(cellOut(r.k)) + '</td>' + colsAll.map(function (c) { return '<td class="text-end">' + (r.c[c] == null ? '' : esc(fmt(r.c[c], m.fmt))) + '</td>'; }).join('') + '<td class="text-end fw-semibold">' + esc(fmt(r.t, m.fmt)) + '</td></tr>'; }).join('') +
+      '</tbody><tfoot><tr class="fw-bold table-light"><td>TOTAL</td>' + colsAll.map(function (c) { return '<td class="text-end">' + esc(fmt(ct[c], m.fmt)) + '</td>'; }).join('') + '<td class="text-end">' + esc(fmt(all, m.fmt)) + '</td></tr></tfoot></table></div>';
+  }
+
+  /* ================= UPLOAD DATA MENTAH ================= */
+  function adminTab() {
+    const P = parts().sort(function (a, b) { return (a.ds + a.key).localeCompare(b.ds + b.key); });
+    return '<div class="alert alert-info small mb-2"><b>Data Mentah → Data Studio.</b> Upload file langsung dari sistem (boleh beberapa sekaligus): <b>LBP</b> (Laporan Detail Buku Penjualan), <b>Daftar Outlet</b>, <b>Daftar Stock Gudang</b>, <b>Master Item</b>, <b>List Peserta Loyalty</b>, <b>Target LPH</b> (.xlsb KSNI/SIMBA/MEIJI), <b>Report Sales Indirect</b> (Sell In), <b>Progress AR</b>, <b>Surat Jalan PDF</b> (boleh banyak sekaligus), atau tabel Excel biasa. Area dibaca dari nama file, mis. <i>SURAT JALAN 7669881624 (BAGAN SIAPIAPI).PDF</i> → BAGAN SIAPIAPI, <i>Progress AR SIAK per …</i> → SIAK. Target salesman/eceran diisi manual di <b>Data Studio → Target Manual</b>. Jenis file dikenali otomatis. Penjualan & loyalty disimpan <b>per bulan</b>; upload ulang bulan yang sama akan menggantinya.</div>' +
+      '<input type="file" id="dsFiles" class="form-control mb-2" accept=".xls,.xlsx,.xlsm,.xlsb,.csv,.pdf" multiple>' +
+      '<button id="dsRead" class="btn btn-primary w-100"><i class="bi bi-search me-1"></i>Baca File</button><div id="dsPrev" class="mt-2 small"></div>' +
+      '<h6 class="mt-4">Data tersimpan (' + P.length + ')</h6>' +
+      (P.length ? '<div class="table-responsive"><table class="table table-sm small align-middle"><thead><tr><th>Data</th><th class="text-end">Baris</th><th>Upload</th><th></th></tr></thead><tbody>' +
+        P.map(function (p) { return '<tr><td>' + esc(p.label) + '</td><td class="text-end">' + nf0.format(p.rows) + '</td><td>' + esc(GAS_ENGINE.formatDate(new Date(p.at), 'Asia/Jakarta', 'dd/MM HH:mm')) + ' • ' + esc(p.by || '') + '</td><td><button class="btn btn-sm btn-outline-danger" data-dsdel="' + esc(p.key) + '" title="Hapus"><i class="bi bi-trash"></i></button></td></tr>'; }).join('') +
+        '</tbody></table></div>' : '<div class="text-muted small">Belum ada.</div>') +
+      '<button class="btn btn-outline-primary w-100 mt-2" id="dsGoStudio"><i class="bi bi-sliders me-1"></i>Buka Data Studio (susun menu, grafik & tabel)</button>';
+  }
+  function bindAdminTab(body) {
+    const prev = body.querySelector('#dsPrev');
+    let pending = [];
+    body.querySelector('#dsRead').onclick = async function () {
+      const files = body.querySelector('#dsFiles').files;
+      if (!files.length) { prev.innerHTML = '<span class="text-danger">Pilih file dulu.</span>'; return; }
+      prev.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Membaca file…';
+      pending = [];
+      const errs = [];
+      for (const f of files) {
+        try {
+          let got;
+          if (/\.pdf$/i.test(f.name)) got = DSP.parseSJ(await pdfLines(f), f.name);
+          else got = DSP.parseWorkbook(XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }), f.name);
+          if (!got.length || !got.some(function (p) { return p.rows.length; })) throw new Error('tidak ada data yang dikenali' + (/\.pdf$/i.test(f.name) ? ' (PDF harus Surat Jalan PMA berupa teks, bukan hasil scan/foto)' : ''));
+          got.forEach(function (p) {
+            p.file = f.name;
+            if (p.ds === 'lph') {   // file LPH berisi semua BM region → ambil BM cabang ini saja
+              const cab = String(S.cabang || '').toUpperCase(), mine = p.rows.filter(function (r) { return String(r.BM).toUpperCase().indexOf(cab) > -1; });
+              if (mine.length) { p.label += ' (BM ' + mine[0].BM + ')'; p.rows = mine; }
+            }
+            pending.push(p);
+          });
+        } catch (e) { errs.push(f.name + ': ' + e.message); }
+      }
+      prev.innerHTML = (errs.length ? '<div class="text-danger">' + errs.map(esc).join('<br>') + '</div>' : '') +
+        (pending.length ? '<table class="table table-sm small"><thead><tr><th>File</th><th>Dikenali sebagai</th><th class="text-end">Baris</th></tr></thead><tbody>' +
+          pending.map(function (p, i) {
+            return '<tr><td>' + esc(p.file) + '</td><td>' + (p.custom ? '<input class="form-control form-control-sm" data-cname="' + i + '" value="' + esc(p.custom) + '" title="Nama tabel">' : '<b>' + esc(p.label) + '</b>') + '</td><td class="text-end">' + nf0.format(p.rows.length) + '</td></tr>';
+          }).join('') + '</tbody></table><button id="dsSave" class="btn btn-success w-100"><i class="bi bi-cloud-arrow-up me-1"></i>Simpan ke Cloud</button>' : '<span class="text-danger">Tidak ada data yang bisa dibaca.</span>');
+      const sv = body.querySelector('#dsSave');
+      if (sv) sv.onclick = async function () {
+        sv.disabled = true;
+        body.querySelectorAll('[data-cname]').forEach(function (inp) {
+          const p = pending[+inp.getAttribute('data-cname')], n = inp.value.trim() || p.custom;
+          p.custom = n; p.ds = 'x_' + n.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30); p.label = 'Tabel: ' + n + ' (' + p.rows.length + ' baris)';
+        });
+        try {
+          await savePending(pending, function (t) { sv.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>' + esc(t); });
+          K.toast('Data mentah tersimpan (' + pending.length + ' bagian).', 'success');
+          WAM.openAdmin('dsraw');
+        } catch (e) { sv.disabled = false; sv.textContent = 'Coba lagi'; prev.insertAdjacentHTML('beforeend', '<div class="text-danger mt-2">❌ ' + esc(e.message) + '</div>'); }
+      };
+    };
+    body.querySelectorAll('[data-dsdel]').forEach(function (b) {
+      b.onclick = async function () {
+        const k = b.getAttribute('data-dsdel'), p = idx().parts[k];
+        if (!confirm('Hapus data "' + p.label + '"?')) return;
+        b.disabled = true;
+        try {
+          await sb.storage.from(K.BUCKET).remove([S.cabang + '/' + p.path]);
+          await K.loadMeta();
+          const D = idx(); delete D.parts[k];
+          if (p.ds.indexOf('x_') === 0 && !parts(p.ds).length && D.custom) delete D.custom[p.ds];
+          await saveIdx(D);
+          WAM.openAdmin('dsraw');
+        } catch (e) { b.disabled = false; K.toast(e.message, 'danger'); }
+      };
+    });
+    body.querySelector('#dsGoStudio').onclick = function () { bootstrap.Modal.getInstance(document.getElementById('wamModal')).hide(); goStudio(); };
+  }
+  /** PDF → baris teks per halaman (urut atas-bawah, kiri-kanan). */
+  async function pdfLines(file) {
+    const lib = await loadPdfJs();
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const tc = await (await doc.getPage(i)).getTextContent();
+      const it = tc.items.filter(function (t) { return t.str && t.str.trim(); }).map(function (t) { return { s: t.str.trim(), x: t.transform[4], y: t.transform[5] }; });
+      it.sort(function (a, b) { return b.y - a.y || a.x - b.x; });
+      const L = [];
+      it.forEach(function (t) { const l = L.find(function (z) { return Math.abs(z.y - t.y) < 3; }); if (l) l.it.push(t); else L.push({ y: t.y, it: [t] }); });
+      pages.push(L.map(function (l) { return l.it.sort(function (a, b) { return a.x - b.x; }).map(function (t) { return t.s; }).join(' '); }));
+    }
+    return pages;
+  }
+  async function saveIdx(D) {
+    const m = Object.assign({}, S.meta); m.pdfs = Object.assign({}, m.pdfs || {}, { ds: D });
+    await K.saveMeta(m);
+    st.cache = {};
+  }
+  async function savePending(list, say) {
+    await K.loadMeta();
+    const D = JSON.parse(JSON.stringify(idx())); D.parts = D.parts || {}; D.extra = D.extra || {}; D.custom = D.custom || {};
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      say('Menyimpan ' + (i + 1) + '/' + list.length + '…');
+      const key = p.ds + '|' + p.part, path = 'ds/' + p.ds + '/' + slug(p.part) + '.json.gz';
+      if (p.merge && D.parts[key]) {   // gabung dengan data bulan yang sama (dokumen sama diganti)
+        const old = await fetchPart(Object.assign({ key: key }, D.parts[key]));
+        const ids = {}; p.rows.forEach(function (r) { ids[r[p.merge]] = 1; });
+        p.rows = old.filter(function (r) { return !ids[r[p.merge]]; }).concat(p.rows);
+      }
+      const blob = await K.gzip(JSON.stringify(p.rows));
+      const r = await sb.storage.from(K.BUCKET).upload(S.cabang + '/' + path, blob, { upsert: true, contentType: 'application/gzip', cacheControl: '0' });
+      if (r.error) throw new Error('Upload "' + p.label + '" gagal: ' + r.error.message);
+      D.parts[key] = { ds: p.ds, part: p.part, area: p.area || '', period: p.period || '', label: p.label, rows: p.rows.length, size: blob.size, path: path, at: new Date().toISOString(), by: S.profile.username };
+      if (p.def) D.parts[key].def = p.def;
+      if (p.custom) D.custom[p.ds] = p.custom;
+      if (p.extra && p.extra.tat && p.extra.tat.length && p.period) { D.extra.tat = D.extra.tat || {}; D.extra.tat[p.period] = p.extra.tat; }
+    }
+    await saveIdx(D);
+  }
+
+  /* ================= DATA STUDIO (penyusun menu) ================= */
+  const ICONS = ['bi-bar-chart-line', 'bi-graph-up-arrow', 'bi-pie-chart', 'bi-table', 'bi-people', 'bi-shop', 'bi-box-seam', 'bi-trophy', 'bi-cash-coin', 'bi-truck', 'bi-calendar-check', 'bi-geo-alt', 'bi-star', 'bi-clipboard-data', 'bi-speedometer2', 'bi-person-badge'];
+  const WTYPE = { kpi: 'Kotak angka (KPI)', chart: 'Grafik', table: 'Tabel ringkasan / detail', pivot: 'Tabel pivot (baris × kolom)' };
+  const CTYPE = { bar: 'Batang', hbar: 'Batang mendatar', line: 'Garis', pie: 'Pai', doughnut: 'Donat' };
+
+  function TEMPLATES() {
+    const omset = { name: 'Omset', kind: 'agg', field: 'TOTAL', agg: 'sum', fmt: 'jt' };
+    return [
+      { label: 'Penjualan Salesman', icon: 'bi-person-badge', heading: 'DATA STUDIO', dataset: 'penjualan', period: 'pilih', filters: ['NAMA SALES', 'PRINCIPAL', 'CATEGORY', 'TIPE OUTLET', 'PERIODE'],
+        measures: [omset, { name: 'Outlet Aktif', kind: 'agg', field: 'KD OUTLET', agg: 'countd', fmt: 'num' }, { name: 'Faktur', kind: 'agg', field: 'NO FAKTUR', agg: 'countd', fmt: 'num' }, { name: 'Qty CRT', kind: 'agg', field: 'QTY CRT', agg: 'sum', fmt: 'dec' }, { name: 'Drop Size', kind: 'expr', expr: '[Omset]/[Faktur]', fmt: 'jt' }],
+        widgets: [{ type: 'kpi', measures: ['Omset', 'Outlet Aktif', 'Faktur', 'Qty CRT', 'Drop Size'], w: 12 },
+          { type: 'chart', title: 'Omset per Salesman', chart: 'hbar', dim: 'NAMA SALES', measures: ['Omset'], w: 6 },
+          { type: 'chart', title: 'Omset Harian', chart: 'line', dim: 'TANGGAL', measures: ['Omset'], w: 6 },
+          { type: 'table', title: 'Ringkasan Salesman', dims: ['NAMA SALES'], measures: ['Omset', 'Outlet Aktif', 'Faktur', 'Drop Size', 'Qty CRT'], w: 12 }] },
+      { label: 'Penjualan Principal & Produk', icon: 'bi-box-seam', heading: 'DATA STUDIO', dataset: 'penjualan', period: 'pilih', filters: ['PRINCIPAL', 'CATEGORY', 'BRAND', 'NAMA SALES'],
+        measures: [omset, { name: 'Qty CRT', kind: 'agg', field: 'QTY CRT', agg: 'sum', fmt: 'dec' }, { name: 'Outlet', kind: 'agg', field: 'KD OUTLET', agg: 'countd', fmt: 'num' }],
+        widgets: [{ type: 'chart', title: 'Omset per Principal', chart: 'doughnut', dim: 'PRINCIPAL', measures: ['Omset'], w: 5 },
+          { type: 'chart', title: 'Top 15 Produk', chart: 'hbar', dim: 'NAMA BARANG', measures: ['Omset'], top: 15, w: 7 },
+          { type: 'pivot', title: 'Category × Salesman', row: 'CATEGORY', col: 'NAMA SALES', measure: 'Omset', w: 12 },
+          { type: 'table', title: 'Detail Produk', dims: ['PCODE', 'NAMA BARANG', 'PRINCIPAL'], measures: ['Qty CRT', 'Omset', 'Outlet'], w: 12 }] },
+      { label: 'Loyalty Capaian', icon: 'bi-trophy', heading: 'DATA STUDIO', dataset: 'loyalty', period: 'pilih', filters: ['AREA', 'NAMA SALES', 'STATUS LOYALTY', 'KELAS', 'KELOMPOK TARGET'],
+        measures: [{ name: 'Peserta', kind: 'agg', field: 'KD OUTLET', agg: 'countd', fmt: 'num' }, { name: 'Outlet Capai', kind: 'agg', field: 'KD OUTLET', agg: 'countd', fmt: 'num', cond: { f: 'CAPAI', op: '=', v: 'Ya' } },
+          { name: '% Outlet Capai', kind: 'expr', expr: '[Outlet Capai]/[Peserta]', fmt: 'pct' }, { name: 'Outlet Transaksi', kind: 'agg', field: 'KD OUTLET', agg: 'countd', fmt: 'num', cond: { f: 'TRANSAKSI', op: '=', v: 'Ya' } },
+          { name: '% Transaksi', kind: 'expr', expr: '[Outlet Transaksi]/[Peserta]', fmt: 'pct' }, { name: 'Target', kind: 'agg', field: 'TARGET', agg: 'sum', fmt: 'jt' }, { name: 'Actual', kind: 'agg', field: 'ACTUAL', agg: 'sum', fmt: 'jt' },
+          { name: '% Omset', kind: 'expr', expr: '[Actual]/[Target]', fmt: 'pct' }, { name: 'Gap', kind: 'agg', field: 'GAP', agg: 'sum', fmt: 'jt' }],
+        widgets: [{ type: 'kpi', measures: ['Peserta', 'Outlet Capai', '% Outlet Capai', 'Outlet Transaksi', '% Transaksi', 'Target', 'Actual', '% Omset'], w: 12 },
+          { type: 'chart', title: 'Target vs Actual per Area', chart: 'bar', dim: 'AREA', measures: ['Target', 'Actual'], w: 7 },
+          { type: 'chart', title: '% Omset per Kelompok Target', chart: 'bar', dim: 'KELOMPOK TARGET', measures: ['% Omset'], w: 5 },
+          { type: 'table', title: 'Per Area', dims: ['AREA'], measures: ['Peserta', 'Outlet Transaksi', '% Transaksi', 'Outlet Capai', '% Outlet Capai', 'Target', 'Actual', '% Omset', 'Gap'], w: 12 },
+          { type: 'table', title: 'Per Outlet', dims: ['AREA', 'KD OUTLET', 'NAMA OUTLET', 'KELAS'], measures: ['Target', 'Actual', '% Omset', 'Gap'], sort: 'Gap', w: 12 }] },
+      { label: 'Stok & DOI', icon: 'bi-boxes', heading: 'DATA STUDIO', dataset: 'stok', period: 'pilih', filters: ['PRINCIPAL', 'CATEGORY', 'BRAND'],
+        measures: [{ name: 'Stok CRT', kind: 'agg', field: 'STOK CRT', agg: 'sum', fmt: 'dec' }, { name: 'Nilai Stok', kind: 'agg', field: 'NILAI BELI', agg: 'sum', fmt: 'jt' }, { name: 'Jual CRT', kind: 'agg', field: 'JUAL CRT', agg: 'sum', fmt: 'dec' },
+          { name: 'Rata Jual/Hari', kind: 'agg', field: 'RATA JUAL/HARI (CRT)', agg: 'sum', fmt: 'dec' }, { name: 'DOI (hari)', kind: 'expr', expr: '[Stok CRT]/[Rata Jual/Hari]', fmt: 'num' }, { name: 'SKU', kind: 'agg', field: 'PCODE', agg: 'countd', fmt: 'num' }],
+        widgets: [{ type: 'kpi', measures: ['SKU', 'Stok CRT', 'Nilai Stok', 'Jual CRT', 'DOI (hari)'], w: 12 },
+          { type: 'chart', title: 'Nilai Stok per Category', chart: 'hbar', dim: 'CATEGORY', measures: ['Nilai Stok'], w: 6 },
+          { type: 'chart', title: 'DOI per Principal', chart: 'bar', dim: 'PRINCIPAL', measures: ['DOI (hari)'], w: 6 },
+          { type: 'table', title: 'Stok per Produk', dims: ['PCODE', 'NAMA BARANG', 'CATEGORY'], measures: ['Stok CRT', 'Jual CRT', 'Rata Jual/Hari', 'DOI (hari)', 'Nilai Stok'], w: 12 }] },
+      { label: 'Sell In vs Target LPH', icon: 'bi-truck', heading: 'DATA STUDIO', dataset: 'lph', period: 'pilih', filters: ['PRINCIPAL', 'AREA', 'BUSINESS UNIT', 'CATEGORY', 'ADA TARGET'],
+        measures: [{ name: 'Target Value', kind: 'agg', field: 'TARGET VALUE', agg: 'sum', fmt: 'jt' }, { name: 'Sell In Value', kind: 'agg', field: 'SELL IN VALUE', agg: 'sum', fmt: 'jt' },
+          { name: '% Sell In', kind: 'expr', expr: '[Sell In Value]/[Target Value]', fmt: 'pct' }, { name: 'Target s/d Hari Ini', kind: 'agg', field: 'TARGET VALUE TD SI', agg: 'sum', fmt: 'jt' },
+          { name: '% vs Target s/d Hari Ini', kind: 'expr', expr: '[Sell In Value]/[Target s/d Hari Ini]', fmt: 'pct' }, { name: 'Gap Value', kind: 'agg', field: 'GAP SELL IN VALUE', agg: 'sum', fmt: 'jt' },
+          { name: 'Target Qty', kind: 'agg', field: 'TARGET QTY', agg: 'sum', fmt: 'num' }, { name: 'Sell In Qty', kind: 'agg', field: 'SELL IN QTY', agg: 'sum', fmt: 'num' }, { name: '% Qty', kind: 'expr', expr: '[Sell In Qty]/[Target Qty]', fmt: 'pct' }],
+        widgets: [{ type: 'kpi', measures: ['Target Value', 'Sell In Value', '% Sell In', '% vs Target s/d Hari Ini', 'Gap Value', '% Qty'], w: 12 },
+          { type: 'chart', title: 'Target vs Sell In per Area', chart: 'bar', dim: 'AREA', measures: ['Target Value', 'Sell In Value'], w: 7 },
+          { type: 'chart', title: '% Sell In per Principal', chart: 'bar', dim: 'PRINCIPAL', measures: ['% Sell In'], w: 5 },
+          { type: 'pivot', title: '% Sell In: Area × Principal', row: 'AREA', col: 'PRINCIPAL', measure: '% Sell In', w: 12 },
+          { type: 'table', title: 'Per Area & Business Unit', dims: ['AREA', 'BUSINESS UNIT'], measures: ['Target Value', 'Sell In Value', '% Sell In', 'Gap Value', 'Target Qty', 'Sell In Qty', '% Qty'], w: 12 },
+          { type: 'table', title: 'Per SKU', dims: ['PCODE', 'NAMA BARANG', 'PRINCIPAL'], measures: ['Target Qty', 'Sell In Qty', '% Qty', 'Target Value', 'Sell In Value', 'Gap Value'], sort: 'Gap Value', w: 12 }] },
+      { label: 'KPI ABM (Sell Out vs LPH)', icon: 'bi-speedometer2', heading: 'DATA STUDIO', dataset: 'lph', period: 'pilih', filters: ['PRINCIPAL', 'AREA', 'BUSINESS UNIT', 'CATEGORY'], where: [{ f: 'ADA TARGET', op: '=', v: 'Ya' }],
+        measures: [{ name: 'Target Qty', kind: 'agg', field: 'TARGET QTY', agg: 'sum', fmt: 'num' }, { name: 'Sell Out Qty', kind: 'agg', field: 'SELL OUT QTY', agg: 'sum', fmt: 'num' },
+          { name: '% Sell Out', kind: 'expr', expr: '[Sell Out Qty]/[Target Qty]', fmt: 'pct' }, { name: 'Target s/d Hari Ini', kind: 'agg', field: 'TARGET QTY TD SO', agg: 'sum', fmt: 'num' },
+          { name: '% vs s/d Hari Ini', kind: 'expr', expr: '[Sell Out Qty]/[Target s/d Hari Ini]', fmt: 'pct' }, { name: 'Sell In Qty', kind: 'agg', field: 'SELL IN QTY', agg: 'sum', fmt: 'num' },
+          { name: 'SKU Target', kind: 'agg', field: 'PCODE', agg: 'countd', fmt: 'num' }, { name: 'SKU Terjual', kind: 'agg', field: 'PCODE', agg: 'countd', fmt: 'num', cond: { f: 'SELL OUT QTY', op: '>', v: '0' } }],
+        widgets: [{ type: 'kpi', measures: ['Target Qty', 'Sell Out Qty', '% Sell Out', '% vs s/d Hari Ini', 'SKU Target', 'SKU Terjual'], w: 12 },
+          { type: 'table', title: 'KPI per Area', dims: ['AREA'], measures: ['Target Qty', 'Target s/d Hari Ini', 'Sell Out Qty', '% Sell Out', '% vs s/d Hari Ini', 'Sell In Qty', 'SKU Target', 'SKU Terjual'], w: 12 },
+          { type: 'pivot', title: '% Sell Out: Business Unit × Area', row: 'BUSINESS UNIT', col: 'AREA', measure: '% Sell Out', w: 12 },
+          { type: 'table', title: 'Per SKU', dims: ['AREA', 'PCODE', 'NAMA BARANG'], measures: ['Target Qty', 'Sell Out Qty', '% Sell Out'], w: 12 }] },
+      { label: 'Target vs Actual Salesman', icon: 'bi-bullseye', heading: 'DATA STUDIO', dataset: 'target', period: 'pilih', filters: ['NAMA SALES'], where: [{ f: 'NAMA TARGET', op: '=', v: 'Target Sales' }],
+        measures: [{ name: 'Target', kind: 'agg', field: 'TARGET', agg: 'sum', fmt: 'jt' }, { name: 'Actual', kind: 'agg', field: 'ACTUAL', agg: 'sum', fmt: 'jt', cond: { f: 'TARGET', op: '>', v: '0' } }, { name: '% Capai', kind: 'expr', expr: '[Actual]/[Target]', fmt: 'pct' },
+          { name: 'Target s/d Hari Ini', kind: 'agg', field: 'TARGET TD', agg: 'sum', fmt: 'jt' }, { name: '% vs s/d Hari Ini', kind: 'expr', expr: '[Actual]/[Target s/d Hari Ini]', fmt: 'pct' }, { name: 'Gap', kind: 'agg', field: 'GAP', agg: 'sum', fmt: 'jt' }],
+        widgets: [{ type: 'kpi', measures: ['Target', 'Actual', '% Capai', '% vs s/d Hari Ini', 'Gap'], w: 12 },
+          { type: 'chart', title: 'Target vs Actual', chart: 'bar', dim: 'NAMA SALES', measures: ['Target', 'Actual'], w: 12 },
+          { type: 'table', title: 'Per Salesman', dims: ['NAMA SALES'], measures: ['Target', 'Target s/d Hari Ini', 'Actual', '% Capai', '% vs s/d Hari Ini', 'Gap'], w: 12 }] },
+      { label: 'Target Eceran Salesman', icon: 'bi-grid-3x3', heading: 'DATA STUDIO', dataset: 'target', period: 'pilih', filters: ['NAMA SALES', 'ECERAN'], where: [{ f: 'NAMA TARGET', op: '=', v: 'Target Eceran' }],
+        measures: [{ name: 'Target CRT', kind: 'agg', field: 'TARGET', agg: 'sum', fmt: 'dec' }, { name: 'Actual CRT', kind: 'agg', field: 'ACTUAL', agg: 'sum', fmt: 'dec', cond: { f: 'TARGET', op: '>', v: '0' } }, { name: '% Capai', kind: 'expr', expr: '[Actual CRT]/[Target CRT]', fmt: 'pct' },
+          { name: 'Eceran Capai', kind: 'agg', field: 'ECERAN', agg: 'count', fmt: 'num', cond: { f: 'CAPAI', op: '=', v: 'Ya' } }, { name: 'Eceran Ditarget', kind: 'agg', field: 'ECERAN', agg: 'count', fmt: 'num', cond: { f: 'TARGET', op: '>', v: '0' } }],
+        widgets: [{ type: 'kpi', measures: ['Target CRT', 'Actual CRT', '% Capai', 'Eceran Ditarget', 'Eceran Capai'], w: 12 },
+          { type: 'pivot', title: '% Capai: Eceran × Salesman', row: 'ECERAN', col: 'NAMA SALES', measure: '% Capai', w: 12 },
+          { type: 'table', title: 'Detail', dims: ['NAMA SALES', 'ECERAN'], measures: ['Target CRT', 'Actual CRT', '% Capai'], w: 12 }] },
+      { label: 'Monitoring AR', icon: 'bi-cash-coin', heading: 'DATA STUDIO', dataset: 'ar', period: 'semua', filters: ['AREA', 'NAMA DIST', 'BUCKET', 'KATEGORI', 'JENIS'],
+        measures: [{ name: 'Total AR', kind: 'agg', field: 'NILAI AR', agg: 'sum', fmt: 'jt' }, { name: 'Overdue', kind: 'agg', field: 'NILAI AR', agg: 'sum', fmt: 'jt', cond: { f: 'BUCKET', op: '=', v: '1. OVERDUE' } },
+          { name: 'Jatuh Tempo <= 7 Hari', kind: 'agg', field: 'NILAI AR', agg: 'sum', fmt: 'jt', cond: { f: 'BUCKET', op: '=', v: '2. JATUH TEMPO <= 7 HARI' } },
+          { name: 'Belum Jatuh Tempo', kind: 'agg', field: 'NILAI AR', agg: 'sum', fmt: 'jt', cond: { f: 'BUCKET', op: '=', v: '3. BELUM JATUH TEMPO' } },
+          { name: '% Overdue', kind: 'expr', expr: '[Overdue]/[Total AR]', fmt: 'pct' }, { name: 'Dokumen', kind: 'agg', field: 'NO BILLING', agg: 'countd', fmt: 'num' }],
+        widgets: [{ type: 'kpi', measures: ['Total AR', 'Overdue', 'Jatuh Tempo <= 7 Hari', 'Belum Jatuh Tempo', '% Overdue'], w: 12 },
+          { type: 'chart', title: 'AR per Area', chart: 'bar', dim: 'AREA', measures: ['Overdue', 'Jatuh Tempo <= 7 Hari', 'Belum Jatuh Tempo'], w: 7 },
+          { type: 'chart', title: 'Komposisi', chart: 'doughnut', dim: 'BUCKET', measures: ['Total AR'], w: 5 },
+          { type: 'table', title: 'Per Area', dims: ['AREA', 'NAMA DIST'], measures: ['Total AR', 'Overdue', 'Jatuh Tempo <= 7 Hari', 'Belum Jatuh Tempo', '% Overdue', 'Dokumen'], w: 12 },
+          { type: 'table', title: 'Rincian Dokumen', cols: ['AREA', 'NO BILLING', 'NO DO', 'TGL DOKUMEN', 'JATUH TEMPO', 'SISA HARI KE JT', 'UMUR (HARI)', 'KATEGORI', 'NILAI AR', 'CATATAN 1'], w: 12 }] },
+      { label: 'Barang Dalam Perjalanan', icon: 'bi-truck', heading: 'DATA STUDIO', dataset: 'sj', period: 'pilih', filters: ['AREA', 'STATUS KIRIM', 'NO SJ', 'PRINCIPAL', 'SUDAH DITAGIH'],
+        measures: [{ name: 'Qty CTN', kind: 'agg', field: 'QTY', agg: 'sum', fmt: 'num' }, { name: 'Surat Jalan', kind: 'agg', field: 'NO SJ', agg: 'countd', fmt: 'num' },
+          { name: 'Dalam Perjalanan (CTN)', kind: 'agg', field: 'QTY', agg: 'sum', fmt: 'num', cond: { f: 'STATUS KIRIM', op: '=', v: 'DALAM PERJALANAN' } },
+          { name: 'Nilai (perkiraan)', kind: 'agg', field: 'NILAI (PERKIRAAN)', agg: 'sum', fmt: 'jt' }, { name: 'SKU', kind: 'agg', field: 'PCODE', agg: 'countd', fmt: 'num' }],
+        widgets: [{ type: 'kpi', measures: ['Surat Jalan', 'Qty CTN', 'Dalam Perjalanan (CTN)', 'Nilai (perkiraan)', 'SKU'], w: 12 },
+          { type: 'chart', title: 'CTN per Area', chart: 'bar', dim: 'AREA', measures: ['Qty CTN'], w: 6 },
+          { type: 'chart', title: 'CTN per ETA', chart: 'bar', dim: 'ETA', measures: ['Qty CTN'], w: 6 },
+          { type: 'table', title: 'Per Surat Jalan', dims: ['NO SJ', 'AREA', 'TGL SJ', 'ETA', 'STATUS KIRIM', 'KENDARAAN', 'EKSPEDISI'], measures: ['Qty CTN', 'SKU', 'Nilai (perkiraan)'], sort: 'ETA', dir: 'asc', w: 12 },
+          { type: 'pivot', title: 'Produk × Area (CTN)', row: 'NAMA BARANG', col: 'AREA', measure: 'Qty CTN', w: 12 }] },
+      { label: 'Outlet Belum Transaksi', icon: 'bi-shop', heading: 'DATA STUDIO', dataset: 'outlet', period: 'pilih', filters: ['NAMA SALES', 'HARI KUNJUNGAN', 'POLA', 'KECAMATAN', 'TRANSAKSI'],
+        where: [{ f: 'FLAG', op: '=', v: 'Covered' }],
+        measures: [{ name: 'Outlet Covered', kind: 'agg', field: 'KD OUTLET', agg: 'countd', fmt: 'num' }, { name: 'Transaksi', kind: 'agg', field: 'KD OUTLET', agg: 'countd', fmt: 'num', cond: { f: 'TRANSAKSI', op: '=', v: 'Ya' } },
+          { name: 'Belum Transaksi', kind: 'expr', expr: '[Outlet Covered]-[Transaksi]', fmt: 'num' }, { name: '% Effective Call', kind: 'expr', expr: '[Transaksi]/[Outlet Covered]', fmt: 'pct' }, { name: 'Omset', kind: 'agg', field: 'OMSET', agg: 'sum', fmt: 'jt' }],
+        widgets: [{ type: 'kpi', measures: ['Outlet Covered', 'Transaksi', 'Belum Transaksi', '% Effective Call', 'Omset'], w: 12 },
+          { type: 'table', title: 'Per Salesman', dims: ['NAMA SALES'], measures: ['Outlet Covered', 'Transaksi', 'Belum Transaksi', '% Effective Call', 'Omset'], w: 12 },
+          { type: 'table', title: 'Daftar Outlet (filter TRANSAKSI = Tidak untuk yang belum)', cols: ['KD OUTLET', 'NAMA OUTLET', 'ALAMAT', 'KECAMATAN', 'NAMA SALES', 'HARI KUNJUNGAN', 'POLA', 'TRANSAKSI', 'TGL TRANSAKSI TERAKHIR', 'OMSET'], w: 12 }] }
+    ];
+  }
+
+  function goStudio() {
+    App.current = 'ds:studio'; App.reqId++;
+    document.querySelectorAll('#menuList .nav-link').forEach(function (a) { a.classList.remove('active'); });
+    $('sheetTitle').textContent = 'Data Studio';
+    $('lastUpdate').textContent = 'Susun menu, grafik & tabel';
+    page();
+    showState('ds');
+    if (typeof closeSidebarMobile === 'function') closeSidebarMobile();
+    studio(App.reqId);
+  }
+  function studio() {
+    const host = page();
+    killCharts();
+    if (!K.isAdminP()) { host.innerHTML = '<div class="alert alert-danger">Akses ditolak: Data Studio khusus Admin.</div>'; return; }
+    if (!st.tableOk) {
+      host.innerHTML = '<div class="alert alert-warning"><b>Tabel menu belum dibuat.</b> Super Admin perlu menjalankan file <code>migrasi_data_studio.sql</code> sekali di Supabase → SQL Editor, lalu muat ulang halaman.</div>'; return;
+    }
+    const L = st.menus;
+    host.innerHTML = '<div class="card border-0 shadow-sm mb-3"><div class="card-body">' +
+      '<div class="d-flex flex-wrap gap-2 align-items-center mb-3"><h5 class="mb-0"><i class="bi bi-sliders me-1"></i>Data Studio</h5>' +
+      '<button class="btn btn-sm btn-primary ms-auto" data-new><i class="bi bi-plus-lg me-1"></i>Menu Baru</button>' +
+      '<div class="dropdown"><button class="btn btn-sm btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-magic me-1"></i>Dari Contoh</button><ul class="dropdown-menu dropdown-menu-end">' +
+      TEMPLATES().map(function (t, i) { return '<li><a class="dropdown-item" href="#" data-tpl="' + i + '"><i class="bi ' + t.icon + ' me-2"></i>' + esc(t.label) + '</a></li>'; }).join('') + '</ul></div>' +
+      '<button class="btn btn-sm btn-success" data-target><i class="bi bi-grid-3x3 me-1"></i>Target Manual</button>' +
+      '<button class="btn btn-sm btn-outline-secondary" data-raw><i class="bi bi-cloud-arrow-up me-1"></i>Data Mentah</button></div>' +
+      '<div class="small text-muted mb-2">' + (K.isSuper() ? 'Anda <b>Super Admin</b>: bisa membuat menu untuk <b>semua cabang</b> atau khusus cabang ' + esc(S.cabang) + '.' : 'Anda <b>Admin</b>: menu yang Anda buat berlaku untuk cabang <b>' + esc(S.cabang) + '</b>.') + '</div>' +
+      (L.length ? '<div class="list-group">' + L.map(function (m, i) {
+        const ok = canEdit(m);
+        return '<div class="list-group-item d-flex align-items-center gap-2"><i class="bi ' + esc(m.def.icon || 'bi-bar-chart-line') + ' text-primary"></i><div class="flex-grow-1"><b>' + esc(m.def.label) + '</b>' +
+          '<div class="small text-muted">' + esc(m.def.heading || '-') + ' • ' + esc((datasetList().find(function (d) { return d.id === m.def.dataset; }) || { label: m.def.dataset }).label) + ' • <span class="badge ' + (m.cabang ? 'text-bg-info' : 'text-bg-warning') + '">' + (m.cabang ? 'Cabang ' + esc(m.cabang) : 'Semua cabang') + '</span></div></div>' +
+          (ok ? '<button class="btn btn-sm btn-outline-secondary" data-up="' + i + '" title="Naik"><i class="bi bi-arrow-up"></i></button><button class="btn btn-sm btn-outline-primary" data-edit="' + i + '"><i class="bi bi-pencil"></i> Ubah</button>' : '<span class="small text-muted">milik Super Admin</span>') + '</div>';
+      }).join('') + '</div>' : '<div class="alert alert-light border mb-0">Belum ada menu. Klik <b>Dari Contoh</b> untuk mulai cepat, atau <b>Menu Baru</b>.</div>') +
+      '</div></div><div data-editor></div>';
+    host.querySelector('[data-new]').onclick = function () { editor({ cabang: K.isSuper() ? null : S.cabang, def: { label: 'Menu Baru', icon: 'bi-bar-chart-line', heading: 'DATA STUDIO', dataset: 'penjualan', period: 'pilih', filters: [], where: [], measures: [{ name: 'Omset', kind: 'agg', field: 'TOTAL', agg: 'sum', fmt: 'jt' }], widgets: [{ type: 'kpi', measures: ['Omset'], w: 12 }], roles: ['admin', 'pelihat', 'sales'] } }); };
+    host.querySelectorAll('[data-tpl]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); const t = TEMPLATES()[+a.getAttribute('data-tpl')]; t.roles = ['admin', 'pelihat', 'sales']; editor({ cabang: K.isSuper() ? null : S.cabang, def: t }); }; });
+    host.querySelectorAll('[data-edit]').forEach(function (b) { b.onclick = function () { editor(JSON.parse(JSON.stringify(L[+b.getAttribute('data-edit')]))); }; });
+    host.querySelectorAll('[data-up]').forEach(function (b) {
+      b.onclick = async function () {
+        const i = +b.getAttribute('data-up'); if (!i) return;
+        const a = L[i - 1], c = L[i];
+        const ua = (a.urut || 0), uc = (c.urut || 0);
+        const na = uc === ua ? i : uc, nc = uc === ua ? i - 1 : ua;
+        await sb.from('ds_menus').update({ urut: nc }).eq('id', c.id);
+        if (canEdit(a)) await sb.from('ds_menus').update({ urut: na }).eq('id', a.id);
+        await refreshMenus(); studio();
+      };
+    });
+    host.querySelector('[data-raw]').onclick = function () { WAM.openAdmin('dsraw'); };
+    host.querySelector('[data-target]').onclick = function () { targetList(); };
+  }
+  async function refreshMenus() {
+    await init();
+    if (typeof App !== 'undefined') {
+      App.menus = GAS_ENGINE.allowedMenus().concat(menus(), K.isAdminP() ? [studioMenu()] : []);
+      if (typeof renderMenu === 'function') renderMenu();
+    }
+  }
+  const studioMenu = function () { return { sheet: 'ds:studio', label: 'Data Studio', icon: 'bi-sliders', type: 'ds', heading: 'PENGATURAN' }; };
+
+  /* ================= TARGET MANUAL (isi seperti kotak Excel) ================= */
+  const TROW = ['NAMA SALES', 'AREA', 'KD OUTLET', 'TIPE OUTLET', 'PRINCIPAL', 'CATEGORY', 'BRAND', 'ECERAN', 'PCODE'];
+  const TCOL = ['', 'ECERAN', 'PRINCIPAL', 'CATEGORY', 'BRAND', 'PCODE', 'PERIODE', 'NAMA SALES', 'AREA'];
+  const TPRESET = {
+    sales: { name: 'Target Sales', rowDim: 'NAMA SALES', colDim: '', unit: 'rp', actual: 'TOTAL' },
+    eceran: { name: 'Target Eceran', rowDim: 'NAMA SALES', colDim: 'ECERAN', unit: 'crt', actual: 'TOTAL' },
+    outlet: { name: 'Target Outlet Aktif', rowDim: 'NAMA SALES', colDim: '', unit: 'outlet', actual: 'TOTAL' }
+  };
+  const ymNow = function () { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+  const ymPrev = function (ym) { const m = ym.split('-'); let y = +m[0], b = +m[1] - 1; if (!b) { b = 12; y--; } return y + '-' + pad(b); };
+
+  function targetList() {
+    const host = page().querySelector('[data-editor]');
+    const T = parts('target').filter(function (p) { return p.def; }).sort(function (a, b) { return (b.period + a.def.name).localeCompare(a.period + b.def.name); });
+    host.innerHTML = '<div class="card border-success shadow-sm mb-3"><div class="card-header bg-success text-white d-flex align-items-center"><i class="bi bi-grid-3x3 me-2"></i><b>Target Manual</b><button class="btn btn-sm btn-light ms-auto" data-close>Tutup</button></div><div class="card-body">' +
+      '<div class="small text-muted mb-2">Isi target seperti kotak Excel (boleh <b>copy–paste dari Excel</b>). Actual dihitung otomatis dari data Penjualan (LBP) bulan yang sama. Hasilnya dipakai di dataset <b>Target Manual vs Actual</b>.</div>' +
+      '<div class="row g-2 align-items-end mb-3"><div class="col-md-3"><label class="form-label small">Bulan</label><input type="month" class="form-control form-control-sm" data-tm value="' + esc(periods('penjualan')[0] || ymNow()) + '"></div>' +
+      '<div class="col-md-9 d-flex flex-wrap gap-2"><button class="btn btn-sm btn-success" data-tp="sales"><i class="bi bi-person-badge me-1"></i>Target Sales (Rp per salesman)</button>' +
+      '<button class="btn btn-sm btn-success" data-tp="eceran"><i class="bi bi-grid-3x3 me-1"></i>Target Eceran (CRT: salesman × eceran)</button>' +
+      '<button class="btn btn-sm btn-outline-success" data-tp="outlet">Target Outlet Aktif</button><button class="btn btn-sm btn-outline-secondary" data-tp="custom">Bentuk lain…</button></div></div>' +
+      '<div data-tcustom></div>' +
+      (T.length ? '<table class="table table-sm small align-middle"><thead><tr><th>Bulan</th><th>Nama target</th><th>Baris × Kolom</th><th>Satuan</th><th class="text-end">Isian</th><th></th></tr></thead><tbody>' + T.map(function (p, i) {
+        return '<tr><td>' + esc(perLabel(p.period)) + '</td><td><b>' + esc(p.def.name) + '</b></td><td>' + esc(p.def.rowDim + (p.def.colDim ? ' × ' + p.def.colDim : '')) + '</td><td>' + esc(TUNIT[p.def.unit]) + '</td><td class="text-end">' + nf0.format(p.rows) + '</td>' +
+          '<td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-primary" data-tedit="' + i + '"><i class="bi bi-pencil"></i> Isi/Ubah</button> <button class="btn btn-sm btn-outline-danger" data-tdel="' + i + '"><i class="bi bi-trash"></i></button></td></tr>';
+      }).join('') + '</tbody></table>' : '<div class="text-muted small">Belum ada target tersimpan.</div>') + '</div></div><div data-grid></div>';
+    host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    host.querySelector('[data-close]').onclick = function () { host.innerHTML = ''; };
+    const month = function () { return host.querySelector('[data-tm]').value || ymNow(); };
+    host.querySelectorAll('[data-tp]').forEach(function (b) {
+      b.onclick = function () {
+        const k = b.getAttribute('data-tp');
+        if (k !== 'custom') return openGrid(Object.assign({}, TPRESET[k]), month());
+        const opt = function (l, v) { return l.map(function (x) { return '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(x || '(tanpa kolom – 1 angka per baris)') + '</option>'; }).join(''); };
+        host.querySelector('[data-tcustom]').innerHTML = '<div class="ds-row mb-3"><div class="row g-2 align-items-end"><div class="col-md-3"><label class="form-label small">Nama target</label><input class="form-control form-control-sm" data-cn value="Target Baru"></div>' +
+          '<div class="col-md-2"><label class="form-label small">Baris</label><select class="form-select form-select-sm" data-cr>' + opt(TROW, 'NAMA SALES') + '</select></div>' +
+          '<div class="col-md-2"><label class="form-label small">Kolom</label><select class="form-select form-select-sm" data-cc>' + opt(TCOL, '') + '</select></div>' +
+          '<div class="col-md-2"><label class="form-label small">Satuan</label><select class="form-select form-select-sm" data-cu>' + Object.keys(TUNIT).map(function (u) { return '<option value="' + u + '">' + TUNIT[u] + '</option>'; }).join('') + '</select></div>' +
+          '<div class="col-md-2"><label class="form-label small">Actual Rupiah dari</label><select class="form-select form-select-sm" data-ca><option value="TOTAL">TOTAL (+PPN)</option><option value="NETTO">NETTO (tanpa PPN)</option><option value="BRUTO">BRUTO</option></select></div>' +
+          '<div class="col-md-1"><button class="btn btn-sm btn-primary w-100" data-cgo>Buat</button></div></div></div>';
+        host.querySelector('[data-cgo]').onclick = function () {
+          const q = function (s) { return host.querySelector(s).value; };
+          if (q('[data-cr]') === q('[data-cc]')) { K.toast('Baris dan kolom tidak boleh sama.', 'warning'); return; }
+          openGrid({ name: q('[data-cn]').trim() || 'Target', rowDim: q('[data-cr]'), colDim: q('[data-cc]'), unit: q('[data-cu]'), actual: q('[data-ca]') }, month());
+        };
+      };
+    });
+    host.querySelectorAll('[data-tedit]').forEach(function (b) { b.onclick = async function () { const p = T[+b.getAttribute('data-tedit')]; openGrid(Object.assign({}, p.def), p.period, await targetValues(p)); }; });
+    host.querySelectorAll('[data-tdel]').forEach(function (b) {
+      b.onclick = async function () {
+        const p = T[+b.getAttribute('data-tdel')];
+        if (!confirm('Hapus "' + p.def.name + '" bulan ' + perLabel(p.period) + '?')) return;
+        await sb.storage.from(K.BUCKET).remove([S.cabang + '/' + p.path]);
+        await K.loadMeta(); const D = idx(); delete D.parts[p.key]; await saveIdx(D);
+        targetList();
+      };
+    });
+  }
+
+  /** Daftar pilihan baris/kolom dari data penjualan (+ master outlet untuk salesman). */
+  async function dimValues(f) {
+    const set = {}, lab = {};
+    let pen = [];
+    try { pen = await build('penjualan', '*'); } catch (e) { /* belum ada data */ }
+    pen.forEach(function (r) { const v = r[f]; if (v !== '' && v != null && v !== '(tanpa master)') { set[v] = 1; if (f === 'PCODE') lab[v] = r['NAMA BARANG']; if (f === 'KD OUTLET') lab[v] = r['NAMA OUTLET']; } });
+    if (f === 'NAMA SALES') (await rowsOf('outlet')).forEach(function (o) { if (o['KD SALES'] && o['NAMA SALES'] !== '(TANPA SALES)') set[o['NAMA SALES']] = 1; });
+    return { list: Object.keys(set).sort(function (a, b) { return a.localeCompare(b, 'id', { numeric: true }); }), lab: lab };
+  }
+
+  async function openGrid(def, period, values) {
+    const host = page().querySelector('[data-grid]');
+    host.innerHTML = '<div class="text-muted py-3"><span class="spinner-border spinner-border-sm me-1"></span>Menyiapkan kotak isian…</div>';
+    values = values || {};
+    const existing = parts('target').find(function (p) { return p.def && p.period === period && p.def.name.toUpperCase() === def.name.toUpperCase(); });
+    if (existing && !Object.keys(values).length) { values = await targetValues(existing); def = Object.assign({}, existing.def); }
+    const R = await dimValues(def.rowDim), C = def.colDim ? await dimValues(def.colDim) : { list: [''], lab: {} };
+    const lab = Object.assign({}, R.lab, C.lab);
+    let rows = def.rows && def.rows.length ? def.rows.slice() : R.list.slice();
+    let cols = def.colDim ? (def.cols && def.cols.length ? def.cols.slice() : C.list.slice()) : [''];
+    Object.keys(values).forEach(function (r) { if (rows.indexOf(r) < 0) rows.push(r); Object.keys(values[r]).forEach(function (c) { if (cols.indexOf(c) < 0) cols.push(c); }); });
+    const V = {}; rows.forEach(function (r) { V[r] = Object.assign({}, values[r] || {}); });
+    const fmtIn = function (v) { return v == null || v === '' ? '' : (def.unit === 'rp' || def.unit === 'outlet' ? nf0.format(v) : nf2.format(v)); };
+    let dirty = false;
+    function draw() {
+      const colTot = {}; let all = 0;
+      const hasC = !!def.colDim;
+      let h = '<div class="card border-success shadow-sm mb-4"><div class="card-body">' +
+        '<div class="d-flex flex-wrap align-items-center gap-2 mb-2"><h6 class="mb-0"><i class="bi bi-grid-3x3 me-1 text-success"></i>' + esc(def.name) + ' • ' + esc(perLabel(period)) + '</h6>' +
+        '<span class="badge text-bg-light border">' + esc(def.rowDim + (hasC ? ' × ' + def.colDim : '')) + ' • ' + esc(TUNIT[def.unit]) + (def.unit === 'rp' ? ' • actual ' + esc(def.actual || 'TOTAL') : '') + '</span>' +
+        '<span class="ms-auto small text-muted" data-tdirty></span></div>' +
+        '<div class="d-flex flex-wrap gap-2 mb-2"><div class="input-group input-group-sm" style="max-width:260px"><input class="form-control" placeholder="+ baris (' + esc(def.rowDim) + ')" data-addr><button class="btn btn-outline-secondary" data-addrb>Tambah</button></div>' +
+        (hasC ? '<div class="input-group input-group-sm" style="max-width:260px"><input class="form-control" placeholder="+ kolom (' + esc(def.colDim) + ')" data-addc><button class="btn btn-outline-secondary" data-addcb>Tambah</button></div>' : '') +
+        '<button class="btn btn-sm btn-outline-secondary" data-copyprev title="Ambil isian bulan lalu"><i class="bi bi-arrow-repeat me-1"></i>Salin bulan lalu</button>' +
+        '<button class="btn btn-sm btn-outline-secondary" data-xdl><i class="bi bi-file-earmark-excel me-1"></i>Unduh template Excel</button>' +
+        '<label class="btn btn-sm btn-outline-secondary mb-0"><i class="bi bi-upload me-1"></i>Upload isian Excel<input type="file" accept=".xlsx,.xls,.xlsb" class="d-none" data-xup></label>' +
+        '<button class="btn btn-sm btn-outline-danger" data-clear>Kosongkan</button></div>' +
+        '<div class="small text-muted mb-1">Klik kotak lalu ketik angka. <b>Enter/↓</b> pindah ke bawah, <b>Tab</b> ke kanan. Blok angka dari Excel bisa di-<b>paste</b> (Ctrl+V) mulai dari kotak yang dipilih.</div>' +
+        '<div class="ds-grid"><table class="table table-sm table-bordered mb-0"><thead><tr><th class="ds-g0">' + esc(def.rowDim) + '</th>' +
+        cols.map(function (c, j) { return '<th class="text-end">' + (hasC ? esc(c) + (lab[c] ? '<div class="ds-glab">' + esc(lab[c]) + '</div>' : '') + ' <a href="#" class="text-danger" data-delc="' + j + '" title="Hapus kolom">×</a>' : 'TARGET') + '</th>'; }).join('') +
+        (hasC ? '<th class="text-end">TOTAL</th>' : '') + '</tr></thead><tbody>';
+      rows.forEach(function (r, i) {
+        let rt = 0;
+        h += '<tr><th class="ds-g0"><a href="#" class="text-danger me-1" data-delr="' + i + '" title="Hapus baris">×</a>' + esc(r) + (lab[r] ? ' <span class="ds-glab">' + esc(lab[r]) + '</span>' : '') + '</th>' +
+          cols.map(function (c, j) { const v = V[r][c]; if (v) { rt += v; colTot[c] = (colTot[c] || 0) + v; } return '<td class="p-0"><input class="ds-ti" inputmode="decimal" data-r="' + i + '" data-c="' + j + '" value="' + esc(fmtIn(v)) + '"></td>'; }).join('') +
+          (hasC ? '<td class="text-end fw-semibold" data-rt="' + i + '">' + esc(fmtIn(rt) || '-') + '</td>' : '') + '</tr>';
+        all += rt;
+      });
+      h += '</tbody><tfoot><tr class="table-light fw-bold"><th class="ds-g0">TOTAL</th>' + cols.map(function (c, j) { return '<td class="text-end" data-ct="' + j + '">' + esc(fmtIn(colTot[c]) || '-') + '</td>'; }).join('') +
+        (hasC ? '<td class="text-end" data-at>' + esc(fmtIn(all)) + '</td>' : '') + '</tr></tfoot></table></div>' +
+        '<div class="d-flex gap-2 mt-3"><button class="btn btn-success" data-tsave><i class="bi bi-check-lg me-1"></i>Simpan Target</button><button class="btn btn-outline-secondary" data-tclose>Tutup</button><span class="small align-self-center" data-tmsg></span></div></div></div>';
+      host.innerHTML = h;
+      bindGrid();
+    }
+    function totals() {
+      let all = 0; const ct = {};
+      rows.forEach(function (r, i) {
+        let rt = 0; cols.forEach(function (c) { const v = V[r][c]; if (v) { rt += v; ct[c] = (ct[c] || 0) + v; } });
+        all += rt; const el = host.querySelector('[data-rt="' + i + '"]'); if (el) el.textContent = fmtIn(rt) || '-';
+      });
+      cols.forEach(function (c, j) { host.querySelector('[data-ct="' + j + '"]').textContent = fmtIn(ct[c]) || '-'; });
+      const at = host.querySelector('[data-at]'); if (at) at.textContent = fmtIn(all);
+      host.querySelector('[data-tdirty]').innerHTML = dirty ? '<span class="text-warning">● Belum disimpan</span>' : '';
+    }
+    const setCell = function (i, j, txt) {
+      if (i >= rows.length || j >= cols.length) return;
+      const t = String(txt == null ? '' : txt).trim(), r = rows[i], c = cols[j];
+      if (t === '' || t === '-') delete V[r][c]; else V[r][c] = DSP.num(t);
+      const inp = host.querySelector('[data-r="' + i + '"][data-c="' + j + '"]'); if (inp && document.activeElement !== inp) inp.value = fmtIn(V[r][c]);
+    };
+    function bindGrid() {
+      const tb = host.querySelector('.ds-grid');
+      tb.addEventListener('input', function (e) { const t = e.target; if (!t.classList.contains('ds-ti')) return; setCell(+t.dataset.r, +t.dataset.c, t.value); dirty = true; totals(); });
+      tb.addEventListener('focusout', function (e) { const t = e.target; if (t.classList.contains('ds-ti')) t.value = fmtIn(V[rows[+t.dataset.r]][cols[+t.dataset.c]]); });
+      tb.addEventListener('focusin', function (e) { const t = e.target; if (t.classList.contains('ds-ti')) setTimeout(function () { t.select(); }, 0); });
+      tb.addEventListener('keydown', function (e) {
+        const t = e.target; if (!t.classList.contains('ds-ti')) return;
+        let i = +t.dataset.r, j = +t.dataset.c;
+        if (e.key === 'Enter' || e.key === 'ArrowDown') i++; else if (e.key === 'ArrowUp') i--; else if (e.key === 'ArrowRight' && t.selectionStart === t.value.length) j++; else if (e.key === 'ArrowLeft' && t.selectionStart === 0) j--; else return;
+        const n = host.querySelector('[data-r="' + i + '"][data-c="' + j + '"]'); if (n) { e.preventDefault(); n.focus(); }
+      });
+      tb.addEventListener('paste', function (e) {
+        const t = e.target; if (!t.classList.contains('ds-ti')) return;
+        const txt = (e.clipboardData || window.clipboardData).getData('text');
+        if (!/[\t\n]/.test(txt.trim())) return;   // satu angka: biarkan paste biasa
+        e.preventDefault();
+        const i0 = +t.dataset.r, j0 = +t.dataset.c;
+        txt.replace(/\r/g, '').replace(/\n$/, '').split('\n').forEach(function (line, a) { line.split('\t').forEach(function (cell, b) { setCell(i0 + a, j0 + b, cell); }); });
+        t.value = fmtIn(V[rows[i0]][cols[j0]]);
+        dirty = true; totals();
+      });
+      host.querySelectorAll('[data-delr]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); const r = rows[+a.dataset.delr]; if (Object.keys(V[r]).length && !confirm('Hapus baris "' + r + '"?')) return; rows.splice(+a.dataset.delr, 1); delete V[r]; dirty = true; draw(); }; });
+      host.querySelectorAll('[data-delc]').forEach(function (a) { a.onclick = function (e) { e.preventDefault(); const c = cols[+a.dataset.delc]; cols.splice(+a.dataset.delc, 1); rows.forEach(function (r) { delete V[r][c]; }); dirty = true; draw(); }; });
+      const addr = host.querySelector('[data-addrb]'); addr.onclick = function () { const v = host.querySelector('[data-addr]').value.trim().toUpperCase(); if (v && rows.indexOf(v) < 0) { rows.push(v); V[v] = {}; dirty = true; draw(); } };
+      const addc = host.querySelector('[data-addcb]'); if (addc) addc.onclick = function () { const v = host.querySelector('[data-addc]').value.trim().toUpperCase(); if (v && cols.indexOf(v) < 0) { cols.push(v); dirty = true; draw(); } };
+      host.querySelector('[data-clear]').onclick = function () { if (!confirm('Kosongkan semua isian?')) return; rows.forEach(function (r) { V[r] = {}; }); dirty = true; draw(); };
+      host.querySelector('[data-copyprev]').onclick = async function () {
+        const pv = parts('target').find(function (p) { return p.def && p.period === ymPrev(period) && p.def.name.toUpperCase() === def.name.toUpperCase(); });
+        if (!pv) { K.toast('Tidak ada "' + def.name + '" di bulan ' + perLabel(ymPrev(period)) + '.', 'warning'); return; }
+        const pvv = await targetValues(pv);
+        Object.keys(pvv).forEach(function (r) { if (rows.indexOf(r) < 0) { rows.push(r); V[r] = {}; } Object.keys(pvv[r]).forEach(function (c) { if (cols.indexOf(c) < 0) cols.push(c); V[r][c] = pvv[r][c]; }); });
+        dirty = true; draw(); K.toast('Isian ' + perLabel(ymPrev(period)) + ' disalin. Periksa lalu Simpan.', 'info');
+      };
+      host.querySelector('[data-xdl]').onclick = function () {
+        const aoa = [[def.rowDim].concat(def.colDim ? cols : ['TARGET'])].concat(rows.map(function (r) { return [r].concat(cols.map(function (c) { return V[r][c] == null ? null : V[r][c]; })); }));
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'TARGET');
+        XLSX.writeFile(wb, (def.name + ' ' + period).replace(/[^\w\- ]+/g, '') + '.xlsx');
+      };
+      host.querySelector('[data-xup]').onchange = async function () {
+        const f = this.files[0]; if (!f) return;
+        try {
+          const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+          const a = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+          const hd = a[0].map(function (x) { return String(x).trim().toUpperCase(); });
+          let n = 0;
+          a.slice(1).forEach(function (line) {
+            const r = String(line[0]).trim().toUpperCase(); if (!r) return;
+            if (rows.indexOf(r) < 0) { rows.push(r); V[r] = {}; }
+            hd.slice(1).forEach(function (h, j) {
+              if (!h) return;
+              const c = def.colDim ? h : '';
+              if (def.colDim && cols.indexOf(c) < 0) cols.push(c);
+              const v = line[j + 1]; if (v === '' || v == null) return;
+              V[r][c] = typeof v === 'number' ? v : DSP.num(v); n++;
+            });
+          });
+          dirty = true; draw(); K.toast(n + ' angka dibaca dari Excel. Periksa lalu Simpan.', 'success');
+        } catch (e) { K.toast('File tidak bisa dibaca: ' + e.message, 'danger'); }
+      };
+      host.querySelector('[data-tclose]').onclick = function () { if (dirty && !confirm('Ada isian yang belum disimpan. Tutup?')) return; host.innerHTML = ''; };
+      host.querySelector('[data-tsave]').onclick = async function () {
+        const b = this, msg = host.querySelector('[data-tmsg]');
+        const out = [];
+        rows.forEach(function (r) { cols.forEach(function (c) { const v = V[r][c]; if (v) { const o = { 'BULAN': period, 'NAMA TARGET': def.name }; o[def.rowDim] = r; if (def.colDim) o[def.colDim] = c; o.TARGET = v; out.push(o); } }); });
+        b.disabled = true;
+        try {
+          const d2 = Object.assign({}, def, { rows: rows, cols: def.colDim ? cols : [] });
+          await savePending([{ ds: 'target', part: period + '|' + def.name.toUpperCase(), period: period, label: def.name + ' • ' + perLabel(period), rows: out, def: d2 }], function (t) { msg.textContent = t; });
+          dirty = false; msg.innerHTML = '<span class="text-success">✅ Tersimpan (' + out.length + ' angka).</span>';
+          K.toast('Target "' + def.name + '" ' + perLabel(period) + ' tersimpan.', 'success');
+          targetList(); openGrid(d2, period, JSON.parse(JSON.stringify(V)));
+          return;
+        } catch (e) { msg.innerHTML = '<span class="text-danger">❌ ' + esc(e.message) + '</span>'; }
+        b.disabled = false;
+      };
+    }
+    draw();
+    host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /* ---------- editor satu menu ---------- */
+  async function editor(rec) {
+    const host = page().querySelector('[data-editor]');
+    const D = rec.def;
+    D.filters = D.filters || []; D.where = D.where || []; D.measures = D.measures || []; D.widgets = D.widgets || []; D.roles = D.roles || ['admin', 'pelihat', 'sales'];
+    host.innerHTML = '<div class="text-muted py-3"><span class="spinner-border spinner-border-sm me-1"></span>Memuat kolom data…</div>';
+    let F = [];
+    async function loadFields() {
+      try { const pers = periods(D.dataset); F = fieldsOf(await build(D.dataset, pers[0] || '*')); } catch (e) { F = []; }
+    }
+    await loadFields();
+    host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const opt = function (list, v, empty) { return (empty ? '<option value="">' + empty + '</option>' : '') + list.map(function (x) { const k = typeof x === 'string' ? x : x[0], l = typeof x === 'string' ? x : x[1]; return '<option value="' + esc(k) + '"' + (k === v ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join(''); };
+    const fNames = function () { return F.map(function (f) { return f.name; }); };
+    const numF = function () { return F.filter(function (f) { return f.num; }).map(function (f) { return f.name; }); };
+    const mNames = function () { return D.measures.map(function (m) { return m.name; }); };
+    const chk = function (list, sel, attr) { return '<div class="ds-chks">' + list.map(function (x) { return '<label class="form-check form-check-inline small"><input class="form-check-input" type="checkbox" ' + attr + ' value="' + esc(x) + '"' + ((sel || []).indexOf(x) > -1 ? ' checked' : '') + '><span class="form-check-label">' + esc(x) + '</span></label>'; }).join('') + '</div>'; };
+
+    function draw() {
+      const isNew = !rec.id;
+      host.innerHTML = '<div class="card border-primary shadow-sm mb-3"><div class="card-header bg-primary text-white d-flex align-items-center"><i class="bi bi-pencil-square me-2"></i><b>' + (isNew ? 'Menu baru' : 'Ubah menu') + '</b>' +
+        '<button class="btn btn-sm btn-light ms-auto" data-close>Tutup</button></div><div class="card-body">' +
+        // 1. info
+        '<h6 class="ds-sec">1. Nama & Tampilan</h6><div class="row g-2">' +
+        '<div class="col-md-4"><label class="form-label small">Nama menu</label><input class="form-control form-control-sm" data-k="label" value="' + esc(D.label) + '"></div>' +
+        '<div class="col-md-3"><label class="form-label small">Judul grup di sidebar</label><input class="form-control form-control-sm" data-k="heading" value="' + esc(D.heading || '') + '" placeholder="mis. DATA STUDIO"></div>' +
+        '<div class="col-md-2"><label class="form-label small">Ikon <i class="bi ' + esc(D.icon) + '"></i></label><select class="form-select form-select-sm" data-k="icon">' + opt(ICONS, D.icon) + '</select></div>' +
+        '<div class="col-md-3"><label class="form-label small">Berlaku untuk</label><select class="form-select form-select-sm" data-scope' + (K.isSuper() ? '' : ' disabled') + '>' + opt([['', 'Semua cabang'], [S.cabang, 'Cabang ' + S.cabang + ' saja']], rec.cabang || '') + '</select></div>' +
+        '<div class="col-12"><span class="small me-2">Bisa dilihat oleh:</span>' + [['admin', 'Admin'], ['pelihat', 'Pelihat'], ['sales', 'Sales']].map(function (r) { return '<label class="form-check form-check-inline small"><input class="form-check-input" type="checkbox" data-role value="' + r[0] + '"' + (D.roles.indexOf(r[0]) > -1 ? ' checked' : '') + '>' + r[1] + '</label>'; }).join('') + '<span class="small text-muted">(Super Admin selalu bisa)</span></div></div>' +
+        // 2. data
+        '<h6 class="ds-sec">2. Sumber Data</h6><div class="row g-2">' +
+        '<div class="col-md-6"><label class="form-label small">Dataset</label><select class="form-select form-select-sm" data-k="dataset">' + opt(datasetList().map(function (d) { return [d.id, d.label]; }), D.dataset) + '</select></div>' +
+        '<div class="col-md-6"><label class="form-label small">Periode</label><select class="form-select form-select-sm" data-k="period">' + opt([['pilih', 'Pengguna pilih bulan (default bulan terbaru)'], ['semua', 'Selalu semua bulan']], D.period || 'pilih') + '</select></div></div>' +
+        (F.length ? '' : '<div class="alert alert-warning small mt-2 mb-0">Dataset ini belum ada datanya. Upload data mentah dulu (tombol <b>Data Mentah</b>).</div>') +
+        '<div class="small mt-2">Filter yang tampil di atas halaman:</div>' + chk(fNames().filter(function (n) { return numF().indexOf(n) < 0; }), D.filters, 'data-filter') +
+        '<div class="small mt-2">Kondisi tetap (data yang dipakai menu ini saja):</div>' +
+        D.where.map(function (c, i) { return '<div class="d-flex gap-1 mb-1"><select class="form-select form-select-sm" data-w="' + i + '" data-wk="f">' + opt(fNames(), c.f, '(kolom)') + '</select><select class="form-select form-select-sm" style="max-width:170px" data-w="' + i + '" data-wk="op">' + opt(Object.keys(OPS).map(function (k) { return [k, OPS[k]]; }), c.op) + '</select><input class="form-control form-control-sm" data-w="' + i + '" data-wk="v" value="' + esc(c.v || '') + '" placeholder="nilai"><button class="btn btn-sm btn-outline-danger" data-wdel="' + i + '">×</button></div>'; }).join('') +
+        '<button class="btn btn-sm btn-link px-0" data-wadd>+ tambah kondisi</button>' +
+        // 3. ukuran
+        '<h6 class="ds-sec">3. Ukuran (angka yang dihitung)</h6><div class="small text-muted mb-1">Rumus memakai nama ukuran lain dalam kurung siku, mis. <code>[Actual]/[Target]</code> lalu format <b>Persen</b>.</div>' +
+        D.measures.map(function (m, i) {
+          const ex = m.kind === 'expr';
+          return '<div class="ds-row"><div class="row g-1 align-items-center"><div class="col-md-3"><input class="form-control form-control-sm" data-m="' + i + '" data-mk="name" value="' + esc(m.name) + '" placeholder="Nama"></div>' +
+            '<div class="col-md-2"><select class="form-select form-select-sm" data-m="' + i + '" data-mk="kind">' + opt([['agg', 'Dari kolom'], ['expr', 'Rumus']], m.kind || 'agg') + '</select></div>' +
+            (ex ? '<div class="col-md-4"><input class="form-control form-control-sm" data-m="' + i + '" data-mk="expr" value="' + esc(m.expr || '') + '" placeholder="[Ukuran A]/[Ukuran B]"></div>'
+              : '<div class="col-md-2"><select class="form-select form-select-sm" data-m="' + i + '" data-mk="agg">' + opt(Object.keys(AGG).map(function (k) { return [k, AGG[k]]; }), m.agg || 'sum') + '</select></div>' +
+                '<div class="col-md-2"><select class="form-select form-select-sm" data-m="' + i + '" data-mk="field">' + opt(m.agg === 'count' ? [] : (m.agg === 'countd' ? fNames() : numF()), m.field, m.agg === 'count' ? '(semua baris)' : '(kolom)') + '</select></div>') +
+            '<div class="col-md-2"><select class="form-select form-select-sm" data-m="' + i + '" data-mk="fmt" title="Format">' + opt(Object.keys(FMT).map(function (k) { return [k, FMT[k]]; }), m.fmt || 'num') + '</select></div>' +
+            '<div class="col-md-1 text-end"><button class="btn btn-sm btn-outline-danger" data-mdel="' + i + '">×</button></div>' +
+            (ex ? '' : '<div class="col-12 d-flex gap-1 align-items-center small"><span class="text-muted text-nowrap">hanya jika</span><select class="form-select form-select-sm" data-m="' + i + '" data-mk="cf">' + opt(fNames(), m.cond && m.cond.f, '(semua baris)') + '</select>' +
+              (m.cond && m.cond.f ? '<select class="form-select form-select-sm" style="max-width:150px" data-m="' + i + '" data-mk="cop">' + opt(Object.keys(OPS).map(function (k) { return [k, OPS[k]]; }), m.cond.op || '=') + '</select><input class="form-control form-control-sm" data-m="' + i + '" data-mk="cv" value="' + esc(m.cond.v || '') + '" placeholder="nilai">' : '') + '</div>') +
+            '</div></div>';
+        }).join('') + '<button class="btn btn-sm btn-link px-0" data-madd>+ tambah ukuran</button>' +
+        // 4. widget
+        '<h6 class="ds-sec">4. Grafik & Tabel (urutan dari atas)</h6>' +
+        D.widgets.map(function (w, i) {
+          let x = '<div class="ds-row"><div class="row g-1 align-items-center"><div class="col-md-3"><select class="form-select form-select-sm" data-x="' + i + '" data-xk="type">' + opt(Object.keys(WTYPE).map(function (k) { return [k, WTYPE[k]]; }), w.type) + '</select></div>' +
+            '<div class="col-md-5"><input class="form-control form-control-sm" data-x="' + i + '" data-xk="title" value="' + esc(w.title || '') + '" placeholder="Judul (opsional)"></div>' +
+            '<div class="col-md-2"><select class="form-select form-select-sm" data-x="' + i + '" data-xk="w" title="Lebar">' + opt([['12', 'Lebar penuh'], ['6', '½ lebar'], ['4', '⅓ lebar'], ['8', '⅔ lebar'], ['5', '5/12'], ['7', '7/12'], ['3', '¼ lebar']], String(w.w || 12)) + '</select></div>' +
+            '<div class="col-md-2 text-end"><button class="btn btn-sm btn-outline-secondary" data-xup="' + i + '">↑</button> <button class="btn btn-sm btn-outline-danger" data-xdel="' + i + '">×</button></div>';
+          if (w.type === 'kpi') x += '<div class="col-12 small">Ukuran: ' + chk(mNames(), w.measures, 'data-x="' + i + '" data-xm') + '</div>';
+          if (w.type === 'chart') x += '<div class="col-md-3"><select class="form-select form-select-sm" data-x="' + i + '" data-xk="chart">' + opt(Object.keys(CTYPE).map(function (k) { return [k, CTYPE[k]]; }), w.chart || 'bar') + '</select></div>' +
+            '<div class="col-md-5"><select class="form-select form-select-sm" data-x="' + i + '" data-xk="dim">' + opt(fNames(), w.dim, '(kategori / sumbu X)') + '</select></div>' +
+            '<div class="col-md-4"><input type="number" min="0" class="form-control form-control-sm" data-x="' + i + '" data-xk="top" value="' + esc(w.top || '') + '" placeholder="Top N (kosong = semua)"></div>' +
+            '<div class="col-12 small">Ukuran: ' + chk(mNames(), w.measures, 'data-x="' + i + '" data-xm') + '</div>';
+          if (w.type === 'table') x += '<div class="col-12 small">Kelompokkan menurut (kosongkan untuk tabel detail): ' + chk(fNames(), w.dims, 'data-x="' + i + '" data-xd') + '</div>' +
+            '<div class="col-12 small">Ukuran: ' + chk(mNames(), w.measures, 'data-x="' + i + '" data-xm') + '</div>' +
+            (!(w.dims || []).length && !(w.measures || []).length ? '<div class="col-12 small">Kolom tabel detail: ' + chk(fNames(), w.cols, 'data-x="' + i + '" data-xc') + '</div>' : '') +
+            '<div class="col-md-4"><input class="form-control form-control-sm" data-x="' + i + '" data-xk="limit" type="number" min="1" value="' + esc(w.limit || '') + '" placeholder="Baris awal (default 100)"></div>';
+          if (w.type === 'pivot') x += '<div class="col-md-4"><select class="form-select form-select-sm" data-x="' + i + '" data-xk="row">' + opt(fNames(), w.row, '(baris)') + '</select></div>' +
+            '<div class="col-md-4"><select class="form-select form-select-sm" data-x="' + i + '" data-xk="col">' + opt(fNames(), w.col, '(kolom)') + '</select></div>' +
+            '<div class="col-md-4"><select class="form-select form-select-sm" data-x="' + i + '" data-xk="measure">' + opt(mNames(), w.measure, '(ukuran)') + '</select></div>';
+          return x + '</div></div>';
+        }).join('') +
+        '<div class="d-flex gap-2 flex-wrap">' + Object.keys(WTYPE).map(function (k) { return '<button class="btn btn-sm btn-outline-primary" data-xadd="' + k + '">+ ' + esc(WTYPE[k]) + '</button>'; }).join('') + '</div>' +
+        '<details class="mt-3"><summary class="small">Lanjutan: edit JSON</summary><textarea class="form-control font-monospace small mt-1" rows="8" data-json>' + esc(JSON.stringify(D, null, 1)) + '</textarea><button class="btn btn-sm btn-outline-secondary mt-1" data-jsonok>Terapkan JSON</button></details>' +
+        '<div class="d-flex gap-2 flex-wrap mt-3 border-top pt-3"><button class="btn btn-outline-primary" data-prev><i class="bi bi-eye me-1"></i>Pratinjau</button><button class="btn btn-success" data-save><i class="bi bi-check-lg me-1"></i>Simpan Menu</button>' +
+        (rec.id ? '<button class="btn btn-outline-danger ms-auto" data-del><i class="bi bi-trash me-1"></i>Hapus</button>' : '') + '<span class="small align-self-center" data-msg></span></div>' +
+        '</div></div><div data-preview class="mb-4"></div>';
+      bind();
+    }
+    function bind() {
+      const q = function (s) { return host.querySelectorAll(s); };
+      q('[data-k]').forEach(function (el) {
+        el.onchange = async function () {
+          const k = el.getAttribute('data-k'); D[k] = el.value;
+          if (k === 'dataset') { host.querySelector('[data-k="dataset"]').disabled = true; await loadFields(); }
+          if (k === 'icon' || k === 'dataset') draw();
+        };
+      });
+      const sc = host.querySelector('[data-scope]'); if (sc) sc.onchange = function () { rec.cabang = sc.value || null; };
+      q('[data-role]').forEach(function (el) { el.onchange = function () { D.roles = Array.prototype.map.call(q('[data-role]:checked'), function (c) { return c.value; }); }; });
+      q('[data-filter]').forEach(function (el) { el.onchange = function () { D.filters = Array.prototype.map.call(q('[data-filter]:checked'), function (c) { return c.value; }); }; });
+      q('[data-w]').forEach(function (el) { el.onchange = function () { D.where[+el.getAttribute('data-w')][el.getAttribute('data-wk')] = el.value; }; });
+      q('[data-wdel]').forEach(function (el) { el.onclick = function () { D.where.splice(+el.getAttribute('data-wdel'), 1); draw(); }; });
+      host.querySelector('[data-wadd]').onclick = function () { D.where.push({ f: '', op: '=', v: '' }); draw(); };
+      q('[data-m]').forEach(function (el) {
+        el.onchange = function () {
+          const m = D.measures[+el.getAttribute('data-m')], k = el.getAttribute('data-mk'), old = m.name;
+          if (k === 'cf') { m.cond = el.value ? Object.assign({ op: '=', v: '' }, m.cond, { f: el.value }) : null; draw(); return; }
+          if (k === 'cop' || k === 'cv') { m.cond[k === 'cop' ? 'op' : 'v'] = el.value; return; }
+          m[k] = el.value;
+          if (k === 'name' && old !== el.value) {   // ganti nama → perbarui pemakaian
+            D.widgets.forEach(function (w) { ['measures'].forEach(function (a) { if (w[a]) w[a] = w[a].map(function (n) { return n === old ? el.value : n; }); }); if (w.measure === old) w.measure = el.value; if (w.sort === old) w.sort = el.value; });
+            D.measures.forEach(function (x) { if (x.expr) x.expr = x.expr.split('[' + old + ']').join('[' + el.value + ']'); });
+            draw();
+          }
+          if (k === 'kind' || k === 'agg') draw();
+        };
+      });
+      q('[data-mdel]').forEach(function (el) { el.onclick = function () { D.measures.splice(+el.getAttribute('data-mdel'), 1); draw(); }; });
+      host.querySelector('[data-madd]').onclick = function () { D.measures.push({ name: 'Ukuran ' + (D.measures.length + 1), kind: 'agg', agg: 'sum', field: numF()[0] || '', fmt: 'num' }); draw(); };
+      q('[data-xk]').forEach(function (el) { el.onchange = function () { const w = D.widgets[+el.getAttribute('data-x')], k = el.getAttribute('data-xk'); w[k] = (k === 'w' || k === 'top' || k === 'limit') ? (+el.value || '') : el.value; if (k === 'type') draw(); }; });
+      const grab = function (i, attr) { return Array.prototype.map.call(host.querySelectorAll('[data-x="' + i + '"][' + attr + ']:checked'), function (c) { return c.value; }); };
+      q('[data-xm]').forEach(function (el) { el.onchange = function () { const i = +el.getAttribute('data-x'); D.widgets[i].measures = grab(i, 'data-xm'); if (D.widgets[i].type === 'table') draw(); }; });
+      q('[data-xd]').forEach(function (el) { el.onchange = function () { const i = +el.getAttribute('data-x'), w = D.widgets[i], now = grab(i, 'data-xd'); w.dims = (w.dims || []).filter(function (d) { return now.indexOf(d) > -1; }).concat(now.filter(function (d) { return (w.dims || []).indexOf(d) < 0; })); draw(); }; });
+      q('[data-xc]').forEach(function (el) { el.onchange = function () { const i = +el.getAttribute('data-x'), w = D.widgets[i], now = grab(i, 'data-xc'); w.cols = (w.cols || []).filter(function (d) { return now.indexOf(d) > -1; }).concat(now.filter(function (d) { return (w.cols || []).indexOf(d) < 0; })); }; });
+      q('[data-xdel]').forEach(function (el) { el.onclick = function () { D.widgets.splice(+el.getAttribute('data-xdel'), 1); draw(); }; });
+      q('[data-xup]').forEach(function (el) { el.onclick = function () { const i = +el.getAttribute('data-xup'); if (i) { const t = D.widgets[i]; D.widgets[i] = D.widgets[i - 1]; D.widgets[i - 1] = t; draw(); } }; });
+      q('[data-xadd]').forEach(function (el) { el.onclick = function () { const t = el.getAttribute('data-xadd'); D.widgets.push(t === 'chart' ? { type: t, chart: 'bar', measures: mNames().slice(0, 1), w: 6 } : t === 'kpi' ? { type: t, measures: mNames().slice(0, 4), w: 12 } : t === 'pivot' ? { type: t, measure: mNames()[0], w: 12 } : { type: 'table', dims: [], measures: [], w: 12 }); draw(); }; });
+      host.querySelector('[data-jsonok]').onclick = async function () {
+        try { const j = JSON.parse(host.querySelector('[data-json]').value); Object.keys(D).forEach(function (k) { delete D[k]; }); Object.assign(D, j); D.filters = D.filters || []; D.where = D.where || []; D.measures = D.measures || []; D.widgets = D.widgets || []; D.roles = D.roles || ['admin', 'pelihat', 'sales']; await loadFields(); draw(); }
+        catch (e) { K.toast('JSON tidak valid: ' + e.message, 'danger'); }
+      };
+      host.querySelector('[data-close]').onclick = function () { host.innerHTML = ''; };
+      host.querySelector('[data-prev]').onclick = function () {
+        const pv = host.querySelector('[data-preview]');
+        pv.innerHTML = '<div class="d-flex align-items-center mb-2"><span class="badge text-bg-secondary">PRATINJAU</span><b class="ms-2">' + esc(D.label) + '</b></div><div data-pv></div>';
+        renderView(App.reqId, JSON.parse(JSON.stringify(D)), pv.querySelector('[data-pv]'), { preview: true });
+        pv.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      host.querySelector('[data-save]').onclick = async function () {
+        const msg = host.querySelector('[data-msg]'), b = this;
+        if (!String(D.label || '').trim()) { msg.innerHTML = '<span class="text-danger">Nama menu wajib diisi.</span>'; return; }
+        const names = mNames(); if (names.length !== new Set(names).size) { msg.innerHTML = '<span class="text-danger">Nama ukuran tidak boleh kembar.</span>'; return; }
+        if (!K.isSuper()) rec.cabang = S.cabang;
+        b.disabled = true; msg.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        const row = { cabang: rec.cabang || null, def: D, updated_at: new Date().toISOString(), updated_by: S.profile.username };
+        let r;
+        if (rec.id) r = await sb.from('ds_menus').update(row).eq('id', rec.id).select();
+        else { row.urut = st.menus.length ? Math.max.apply(null, st.menus.map(function (m) { return m.urut || 0; })) + 1 : 1; r = await sb.from('ds_menus').insert(row).select(); }
+        b.disabled = false;
+        if (r.error || !r.data || !r.data.length) { msg.innerHTML = '<span class="text-danger">Gagal: ' + esc(r.error ? r.error.message : 'tidak diizinkan') + '</span>'; return; }
+        rec.id = r.data[0].id;
+        K.toast('Menu "' + D.label + '" tersimpan. Sudah muncul di sidebar.', 'success');
+        await refreshMenus(); studio();
+      };
+      const del = host.querySelector('[data-del]');
+      if (del) del.onclick = async function () {
+        if (!confirm('Hapus menu "' + D.label + '"?')) return;
+        const r = await sb.from('ds_menus').delete().eq('id', rec.id);
+        if (r.error) { K.toast(r.error.message, 'danger'); return; }
+        await refreshMenus(); studio();
+      };
+    }
+    draw();
+  }
+
+  return { init: init, menus: menus, studioMenu: studioMenu, open: open, adminTab: adminTab, bindAdminTab: bindAdminTab, goStudio: goStudio, build: build, measureAll: measureAll, periods: periods, _st: st };
 })();
 
 /* Halaman pendaftaran AKUN PERTAMA (Super Admin): buka alamat web + "?setup".
@@ -7719,6 +9344,7 @@ function showState(kind, msg) {
   if ($('embedPage')) $('embedPage').classList.toggle('d-none', kind !== 'embed');
   if ($('petaPage')) $('petaPage').classList.toggle('d-none', kind !== 'peta');
   if ($('pbPage')) $('pbPage').classList.toggle('d-none', kind !== 'petabelum');
+  if ($('dsPage')) $('dsPage').classList.toggle('d-none', kind !== 'ds');
   if (kind === 'empty') $('emptyMessage').textContent = msg || '';
   if (kind === 'error') $('errorMessage').textContent = msg || 'Terjadi kesalahan.';
   $('btnExport').disabled = ['table', 'trend', 'stock', 'dwm', 'outlet', 'ar', 'toko', 'pss', 'mbi', 'img'].indexOf(kind) < 0;
@@ -7747,6 +9373,7 @@ function loadSheet(sheet) {
   // Menu gabungan Trend Sell In & Sell Out memakai halaman & data sendiri
   ST.view = (menu && menu.view) || 'stock';
   App.mode = menu && menu.type === 'trend' ? 'trend' : menu && menu.type === 'stock' ? 'stock' : menu && menu.type === 'present' ? 'present' : menu && menu.type === 'dwm' ? 'dwm' : menu && menu.type === 'outlet' && !isTokoSheet(menu.sheet) ? 'outlet' : menu && menu.type === 'ar' ? 'ar' : menu && (menu.type === 'toko' || isTokoSheet(menu.sheet)) ? 'toko' : menu && menu.type === 'pss' ? 'pss' : menu && (menu.type === 'mbi' || menu.type === 'daily') ? 'mbi' : menu && menu.type === 'sheetimg' ? 'img' : menu && menu.type === 'skema' ? 'skema' : menu && menu.type === 'embed' ? 'embed' : menu && menu.type === 'peta' ? 'peta' : menu && menu.type === 'petabelum' ? 'petabelum' : 'sheet';
+  if (menu && menu.type === 'ds' && (typeof DS !== 'undefined')) { App.mode = 'ds'; DS.open(id, menu); return; }
   if (App.mode === 'trend') { loadTrend(id); return; }
   if (App.mode === 'stock') { loadStock(id); return; }
   if (App.mode === 'present') { loadPresent(id); return; }
